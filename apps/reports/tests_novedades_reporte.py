@@ -120,3 +120,14 @@ class ReporteNovedadesTests(TestCase):
     def test_un_empleado_no_entra_al_reporte_de_rrhh(self):
         self.client.force_login(self.u_ana)
         self.assertEqual(self.client.get(reverse('reports:novedades_report')).status_code, 403)
+
+    def test_el_ranking_suma_solo_horas_extras(self):
+        """Ana tiene 2h de hora extra y 3h de recargo: el ranking muestra 2h."""
+        r = self.ver(self.u_rrhh)
+        horas = {f['empleado__numero_documento']: f['total_horas'] for f in r.context['por_empleado']}
+        self.assertEqual(horas, {'3': Decimal('2.00'), '4': Decimal('5.00')})
+        self.assertContains(r, 'más horas extras en el período')
+
+    def test_ranking_vacio_si_se_filtra_un_recargo(self):
+        r = self.ver(self.u_rrhh, tipo='familia:recargos')
+        self.assertEqual(list(r.context['por_empleado']), [])

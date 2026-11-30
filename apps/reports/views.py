@@ -1338,9 +1338,13 @@ class NovedadesReportView(StaffRequiredMixin, TemplateView):
         sin_estado = novedades_filtros.aplicar(NovedadNomina.objects.all(), filtros, con_estado=False)
         totales = novedades_filtros.contadores(sin_estado)
 
-        # Ranking: empleados con más horas en el período (aprobadas + pendientes)
+        # Ranking: empleados con más HORAS EXTRAS en el período (aprobadas +
+        # pendientes). Solo horas extras: sumar recargos y vigilancia mezclaba
+        # conceptos que se pagan distinto. Se combina con el filtro de tipo:
+        # si se elige un tipo de hora extra, el ranking es de ese tipo.
         por_empleado = (
             sin_estado.exclude(estado_aprobacion='rechazada')
+            .filter(tipo__in=NovedadNomina.FAMILIAS['horas_extras'][1])
             .values('empleado__id', 'empleado__nombres', 'empleado__apellidos', 'empleado__numero_documento')
             .annotate(total_horas=Sum('total_horas'), total_novedades=Count('id'))
             .order_by('-total_horas')[:30]

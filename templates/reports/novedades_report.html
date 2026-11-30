@@ -260,8 +260,8 @@
 {# Ranking por empleado #}
 <div class="card border-corporativo shadow-sm">
     <div class="card-header bg-light">
-        <i class="fas fa-list-ol me-2"></i>Empleados con más horas en el período
-        <small class="text-muted ms-2">(pendientes + aprobadas · top 30)</small>
+        <i class="fas fa-list-ol me-2"></i>Empleados con más horas extras en el período
+        <small class="text-muted ms-2">(solo horas extras, sin recargos ni vigilancia · pendientes + aprobadas · top 30)</small>
     </div>
     <div class="card-body p-0">
         <div class="table-responsive">
@@ -283,7 +283,7 @@
                             <td class="text-center"><span class="badge bg-corporativo fs-6">{{ r.total_horas }}h</span></td>
                         </tr>
                     {% empty %}
-                        <tr><td colspan="4" class="text-center text-muted py-3">Sin novedades en el período.</td></tr>
+                        <tr><td colspan="4" class="text-center text-muted py-3">Sin horas extras en el período{% if tipo_seleccionado %} con el filtro de tipo elegido{% endif %}.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
