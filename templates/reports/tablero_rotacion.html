@@ -24,7 +24,9 @@
 {% block tablero_contenido %}
 <div class="row g-3 mb-3">
     <div class="col-lg-8"><div class="tablero-card"><div class="card-header">Ingresos y retiros por mes <span class="ayuda">· clic en un mes para filtrar</span></div><div class="tablero-grafico alto"><canvas id="g-mes"></canvas></div></div></div>
-    <div class="col-lg-4"><div class="tablero-card"><div class="card-header">Motivos de retiro</div><div class="tablero-grafico alto"><canvas id="g-motivo"></canvas><div id="g-motivo-vacio" class="tablero-vacio d-none">Sin retiros con estos filtros</div></div></div></div>
+    <div class="col-lg-4"><div class="tablero-card"><div class="card-header">Voluntario o involuntario <span class="ayuda">· según la causa que envía Odoo</span></div><div class="tablero-grafico alto"><canvas id="g-grupo"></canvas><div id="g-grupo-vacio" class="tablero-vacio d-none">Sin retiros con estos filtros</div></div></div></div>
+    <div class="col-lg-6"><div class="tablero-card"><div class="card-header">Causa del retiro</div><div class="tablero-grafico"><canvas id="g-causa"></canvas><div id="g-causa-vacio" class="tablero-vacio d-none">Sin retiros con estos filtros</div></div></div></div>
+    <div class="col-lg-6"><div class="tablero-card"><div class="card-header">Cómo terminó el contrato</div><div class="tablero-grafico"><canvas id="g-motivo"></canvas><div id="g-motivo-vacio" class="tablero-vacio d-none">Sin retiros con estos filtros</div></div></div></div>
     <div class="col-lg-8"><div class="tablero-card"><div class="card-header">Por área</div><div class="tablero-grafico"><canvas id="g-area"></canvas></div></div></div>
     <div class="col-lg-4"><div class="tablero-card"><div class="card-header">Antigüedad al retirarse</div><div class="tablero-grafico"><canvas id="g-antiguedad"></canvas><div id="g-antiguedad-vacio" class="tablero-vacio d-none">Sin retiros con estos filtros</div></div></div></div>
 </div>
@@ -56,7 +58,7 @@
         datos: D.filas,
         auxiliares: {planta: D.planta},
         periodo: '{{ periodo.texto }}',
-        dimensiones: {area: 'Área', sede: 'Sede', cargo: 'Cargo', mes: 'Mes', tipo: 'Movimiento', motivo: 'Motivo', antiguedad: 'Antigüedad'},
+        dimensiones: {area: 'Área', sede: 'Sede', cargo: 'Cargo', mes: 'Mes', tipo: 'Movimiento', motivo: 'Contrato', causa: 'Causa', grupo: 'Clasificación', antiguedad: 'Antigüedad'},
         etiquetas: {mes: D.etiquetas_mes},
         chips: '#chips-filtros', limpiar: '#limpiar-filtros',
         slicers: [{el: '#sl-area', dimension: 'area', todos: 'Todas las áreas', fuente: 'planta'},
@@ -71,7 +73,10 @@
         ],
         graficos: [
             {el: 'g-mes', tipo: 'bar', dimension: 'mes', orden: D.meses, mostrarVacios: true, series, unidad: 'personas', porcentajeEnTooltip: false},
-            {el: 'g-motivo', tipo: 'barH', dimension: 'motivo', prefiltro: x => x.tipo === 'Retiro', unidad: 'retiros'},
+            {el: 'g-grupo', tipo: 'doughnut', dimension: 'grupo', prefiltro: x => x.tipo === 'Retiro', unidad: 'retiros',
+             orden: ['Voluntario', 'Involuntario', 'Otro', 'Sin clasificar']},
+            {el: 'g-causa', tipo: 'barH', dimension: 'causa', prefiltro: x => x.tipo === 'Retiro', unidad: 'retiros'},
+            {el: 'g-motivo', tipo: 'barH', dimension: 'motivo', prefiltro: x => x.tipo === 'Retiro', unidad: 'retiros', color: '#607d8b'},
             {el: 'g-area', tipo: 'bar', dimension: 'area', series, unidad: 'personas', porcentajeEnTooltip: false},
             {el: 'g-antiguedad', tipo: 'bar', dimension: 'antiguedad', prefiltro: x => x.tipo === 'Retiro', orden: D.orden_antiguedad, unidad: 'retiros', color: '#d64545'},
         ],
@@ -87,7 +92,9 @@
                 {campo: 'area', titulo: 'Área', ancho: 20},
                 {campo: 'cargo', titulo: 'Cargo', ancho: 28},
                 {campo: 'sede', titulo: 'Sede'},
-                {campo: 'motivo', titulo: 'Motivo de retiro', ancho: 26},
+                {campo: 'causa', titulo: 'Causa', ancho: 26},
+                {campo: 'grupo', titulo: 'Clasificación'},
+                {campo: 'motivo', titulo: 'Cómo terminó el contrato', ancho: 26},
                 {campo: 'antiguedad', titulo: 'Antigüedad al retiro'},
             ],
         }],

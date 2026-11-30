@@ -60,6 +60,7 @@ ACCIONES = {
     'activar_notificaciones': 'Activó notificaciones',
     'desactivar_notificaciones': 'Desactivó notificaciones',
     'accion_masiva': 'Acción masiva en el admin',
+    'rechazo_odoo': 'Llamada de Odoo rechazada',
     'otra': 'Otra acción',
 }
 
@@ -359,6 +360,22 @@ def _especiales(vista, objeto, cambios, status):
         if _valor(cambios, 'finalizar_encuesta') == 'true':
             return 'responder_encuesta', 'encuestas', f'envió sus respuestas a la encuesta «{objeto}»'
         return 'responder_encuesta', 'encuestas', f'guardó un borrador de la encuesta «{objeto}»'
+
+    if vista == 'odoo-empleado-inactivar':
+        Empleado = django_apps.get_model('employees', 'Empleado')
+        emp = None
+        try:
+            if _valor(cambios, 'sighu_uuid'):
+                emp = Empleado.objects.filter(pk=_valor(cambios, 'sighu_uuid')).first()
+        except Exception:
+            emp = None
+        if not emp and _valor(cambios, 'numero_documento'):
+            emp = Empleado.objects.filter(numero_documento=_valor(cambios, 'numero_documento')).first()
+        quien = emp.nombre_completo if emp else f'el empleado con cédula {_valor(cambios, "numero_documento") or "?"}'
+        causa = dict(Empleado.CAUSAS_RETIRO).get(_valor(cambios, 'causa')) or _valor(cambios, 'causa_detalle')
+        motivo = dict(Empleado.MOTIVOS_RETIRO).get(_valor(cambios, 'motivo'), _valor(cambios, 'motivo'))
+        detalle = ', '.join(p for p in (causa or motivo, _valor(cambios, 'fecha_retiro')) if p)
+        return 'inactivar', 'odoo', f'retiró desde Odoo a {quien}' + (f' ({detalle})' if detalle else '')
 
     if vista == 'employees:empleado_create':
         nombre = f'{_valor(cambios, "nombres")} {_valor(cambios, "apellidos")}'.strip()

@@ -560,6 +560,8 @@ class OdooEmpleadoInactivarView(APIView):
           "motivo": "terminacion_contrato" | "vencimiento_termino_fijo"
                     | "fin_aprendizaje" | "otro",
           "observacion": "texto libre (opcional)",
+          "causa": "renuncia_voluntaria" | ... (opcional, Empleado.CAUSAS_RETIRO),
+          "causa_detalle": "nombre de la causa en Odoo (opcional)",
           "origen": "odoo"
         }
     - Empleado se busca por `sighu_uuid`; si no aparece, se intenta por
@@ -587,6 +589,10 @@ class OdooEmpleadoInactivarView(APIView):
         motivo = (data.get('motivo') or '').strip()
         observacion = (data.get('observacion') or '').strip()
         origen = (data.get('origen') or '').strip()
+        # Opcionales: la causa real (renuncia, despido…). `motivo` solo dice
+        # cómo terminó el contrato y no distingue una renuncia de un despido.
+        causa = (data.get('causa') or '').strip()
+        causa_detalle = (data.get('causa_detalle') or '').strip()[:200]
 
         # --- Validaciones ---
         if not sighu_uuid and not numero_documento:
@@ -621,6 +627,16 @@ class OdooEmpleadoInactivarView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        causas_validas = dict(Empleado.CAUSAS_RETIRO)
+        if causa and causa not in causas_validas:
+            # Error explícito y no "otra" en silencio: si la lista de Odoo y la
+            # de SIGHU se desalinean, que se vea al primer retiro.
+            return Response(
+                {'ok': False,
+                 'error': f"causa invalida: '{causa}'. Permitidas: {sorted(causas_validas)}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         # --- Buscar empleado: sighu_uuid primero, fallback numero_documento ---
         empleado = None
         if sighu_uuid:
@@ -646,6 +662,8 @@ class OdooEmpleadoInactivarView(APIView):
             empleado.estado_id == estado_retirado.pk
             and empleado.fecha_retiro == fecha_retiro
             and empleado.motivo_retiro == motivo
+            and empleado.causa_retiro == causa
+            and empleado.causa_retiro_detalle == causa_detalle
         )
 
         if ya_retirado:
@@ -663,6 +681,8 @@ class OdooEmpleadoInactivarView(APIView):
             fecha_retiro=fecha_retiro,
             motivo_retiro=motivo,
             observacion_retiro=observacion,
+            causa_retiro=causa,
+            causa_retiro_detalle=causa_detalle,
         )
 
         return Response(

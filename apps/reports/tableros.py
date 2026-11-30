@@ -183,17 +183,23 @@ def rotacion_datos(desde, hasta):
     cargos = _cargos_por_empleado({e.pk for e in ingresos + retiros})
 
     filas = []
+    causas = dict(Empleado.CAUSAS_RETIRO)
     for e in ingresos:
         filas.append({
             **_base_empleado(e, cargos), 'tipo': 'Ingreso', 'fecha': e.fecha_ingreso.isoformat(),
-            'mes': f'{e.fecha_ingreso:%Y-%m}', 'motivo': '—', 'antiguedad': '—',
+            'mes': f'{e.fecha_ingreso:%Y-%m}', 'motivo': '—', 'causa': '—', 'grupo': '—', 'antiguedad': '—',
         })
     for e in retiros:
         dias = (e.fecha_retiro - e.fecha_ingreso).days if e.fecha_ingreso else 0
         filas.append({
             **_base_empleado(e, cargos), 'tipo': 'Retiro', 'fecha': e.fecha_retiro.isoformat(),
             'mes': f'{e.fecha_retiro:%Y-%m}',
+            # Motivo = cómo terminó el contrato; causa = por qué (renuncia,
+            # despido…). La causa la empezó a enviar Odoo después: los retiros
+            # anteriores quedan "sin causa".
             'motivo': motivos.get(e.motivo_retiro, 'Sin motivo registrado'),
+            'causa': causas.get(e.causa_retiro) or e.causa_retiro_detalle or 'Sin causa (Odoo no la envió)',
+            'grupo': e.grupo_causa_retiro or 'Sin clasificar',
             'antiguedad': _rango_antiguedad(dias),
         })
     sin_fecha = Empleado.objects.filter(estado__codigo__in=ESTADOS_NO_VIGENTES, fecha_retiro__isnull=True).count()

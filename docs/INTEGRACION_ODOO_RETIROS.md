@@ -35,6 +35,8 @@ usan los endpoints de vacaciones.
 | `fecha_retiro` | `YYYY-MM-DD` | sí | Último día laborado. Puede ser fecha del pasado. |
 | `motivo` | string | sí | Uno de la tabla de abajo. |
 | `observacion` | string | no | Texto libre de RRHH. |
+| `causa` | string | no | **Causa real del retiro** (renuncia, despido…). Uno de la tabla de causas. Ver abajo. |
+| `causa_detalle` | string (≤200) | no | Nombre de la causa tal como está en Odoo (p. ej. la razón de salida). |
 | `origen` | string | sí | Siempre `"odoo"`. |
 
 ### Valores permitidos de `motivo`
@@ -45,6 +47,52 @@ usan los endpoints de vacaciones.
 | `vencimiento_termino_fijo` | Contrato a término fijo vencido con preaviso de no prórroga. |
 | `fin_aprendizaje` | Terminó el contrato de aprendizaje. |
 | `otro` | Cualquier otro caso; el detalle va en `observacion`. |
+
+### Causa real del retiro (`causa`, opcional — agregado nov 2026)
+
+`motivo` describe **cómo terminó el contrato** (término fijo vencido, indefinido
+terminado…) y no distingue una renuncia de un despido: en producción, 31 de 49
+retiros llegaron como "Terminación de contrato a término indefinido", que puede
+ser cualquiera de los dos. `causa` es **por qué** se fue la persona, la razón de
+salida que RRHH registra en Odoo. Con ella SIGHU separa la rotación voluntaria
+de la involuntaria.
+
+| Código | Descripción | Clasificación en SIGHU |
+|---|---|---|
+| `renuncia_voluntaria` | Renuncia voluntaria | Voluntario |
+| `mutuo_acuerdo` | Mutuo acuerdo | Voluntario |
+| `abandono_cargo` | Abandono del cargo | Voluntario |
+| `justa_causa` | Terminación con justa causa | Involuntario |
+| `sin_justa_causa` | Terminación sin justa causa | Involuntario |
+| `periodo_prueba` | No superó el periodo de prueba | Involuntario |
+| `vencimiento_termino_fijo` | Vencimiento de término fijo | Involuntario |
+| `fin_obra_labor` | Fin de obra o labor | Involuntario |
+| `fin_aprendizaje` | Fin de contrato de aprendizaje | Involuntario |
+| `pension` | Pensión | Otro |
+| `fallecimiento` | Fallecimiento | Otro |
+| `otra` | Otra (el detalle en `causa_detalle`) | Otro |
+
+- Si no se envía, el retiro se registra igual que antes (compatibilidad total).
+- Si se envía un código que no está en la tabla, SIGHU responde **400** con la
+  lista de permitidos: no se guarda como "otra" en silencio, para que un
+  desalineamiento de listas se detecte en el primer retiro.
+- Cambiar la causa de un retiro ya registrado (misma fecha y motivo) cuenta
+  como corrección: responde 200 y sobrescribe.
+
+Ejemplo completo:
+
+```json
+{
+  "sighu_uuid": "6114fa94-c620-4b19-ae72-763156ece5ea",
+  "numero_documento": "71525952",
+  "fecha_retiro": "2026-09-20",
+  "motivo": "terminacion_contrato",
+  "observacion": "Terminación de contrato a término indefinido.",
+  "causa": "renuncia_voluntaria",
+  "causa_detalle": "Renuncia voluntaria",
+  "origen": "odoo"
+}
+```
 
 ### Respuestas
 

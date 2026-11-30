@@ -47,9 +47,29 @@
                                     </span>
                                     <span class="text-white-50">
                                         <i class="fas fa-clock me-1"></i>
-                                        {{ empleado.fecha_ingreso|timesince }} en la empresa
+                                        {% if empleado.fecha_retiro %}
+                                            Trabajó {{ empleado.fecha_ingreso|timesince:empleado.fecha_retiro }}
+                                        {% else %}
+                                            {{ empleado.fecha_ingreso|timesince }} en la empresa
+                                        {% endif %}
                                     </span>
                                 </div>
+                                {% if empleado.fecha_retiro %}
+                                {# Retiro: fecha y motivo los envía Odoo. La causa real distingue renuncia de despido. #}
+                                <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                                    <span class="badge bg-light text-dark"><i class="fas fa-door-open me-1"></i>Retiro {{ empleado.fecha_retiro|date:"d/m/Y" }}</span>
+                                    {% if empleado.causa_retiro or empleado.causa_retiro_detalle %}
+                                        <span class="badge {% if empleado.grupo_causa_retiro == 'Voluntario' %}bg-info text-dark{% elif empleado.grupo_causa_retiro == 'Involuntario' %}bg-warning text-dark{% else %}bg-light text-dark{% endif %}">
+                                            {{ empleado.get_causa_retiro_display|default:empleado.causa_retiro_detalle }}{% if empleado.grupo_causa_retiro %} · {{ empleado.grupo_causa_retiro }}{% endif %}
+                                        </span>
+                                    {% else %}
+                                        <span class="text-white-50 small">Causa no informada por Odoo</span>
+                                    {% endif %}
+                                    {% if empleado.motivo_retiro %}
+                                        <span class="text-white-50 small">Contrato: {{ empleado.get_motivo_retiro_display }}</span>
+                                    {% endif %}
+                                </div>
+                                {% endif %}
                             </div>
                         </div>
                     </div>

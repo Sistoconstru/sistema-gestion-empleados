@@ -52,6 +52,16 @@ class AuditLogMiddleware(MiddlewareMixin):
             'ip_address': self._get_client_ip(request),
             'user_agent': request.META.get('HTTP_USER_AGENT', '')[:500],
         }
+        # El cuerpo JSON se copia ANTES de la vista: las APIs de DRF (p. ej. la
+        # de Odoo) leen el stream y después request.body lanza
+        # RawPostDataException, así que esas llamadas quedaban auditadas sin
+        # datos. Leer body aquí lo deja en memoria y DRF lo sigue pudiendo leer.
+        if request.content_type == 'application/json':
+            try:
+                request._audit_data['json'] = request.body
+            except Exception as e:
+                logger.warning(f"Auditoría: no se pudo leer el cuerpo JSON: {e}")
+
         # Antes de la vista: ruta y objeto afectado (un borrado conserva el
         # nombre de lo que se borra). Ver apps/core/auditoria.py.
         try:
@@ -72,7 +82,10 @@ class AuditLogMiddleware(MiddlewareMixin):
         # Solo registrar si la respuesta fue exitosa (2xx o 3xx). Excepción: el
         # bloqueo del login por demasiados intentos (429 de axes) sí interesa.
         es_bloqueo_login = response.status_code == 429 and 'login' in request.path
-        if not (200 <= response.status_code < 400) and not es_bloqueo_login:
+        # Las llamadas de Odoo que SIGHU rechaza (400/404) también: son las que
+        # hay que revisar cuando la integración se desalinea.
+        es_rechazo_odoo = request.path.startswith('/api/v1/odoo/') and 400 <= response.status_code < 500
+        if not (200 <= response.status_code < 400) and not es_bloqueo_login and not es_rechazo_odoo:
             return response
 
         # Registrar la acción en segundo plano
@@ -94,10 +107,19 @@ class AuditLogMiddleware(MiddlewareMixin):
         accion, modulo, texto = auditoria.interpretar(
             audit_data.get('contexto'), cambios, response.status_code,
         )
+        if modulo == 'odoo' and response.status_code >= 400:
+            accion = 'rechazo_odoo'
+            texto = f'{texto} — RECHAZADO por SIGHU (HTTP {response.status_code}): {self._error_respuesta(response)}'
 
         # Tras un login exitoso el usuario ya está en la sesión; antes del
         # login (process_request) era anónimo.
+        from django.contrib.auth import get_user_model
         usuario = request.user if request.user.is_authenticated else audit_data['user']
+        # Las APIs con token (Odoo) dejan en request.user un usuario de
+        # servicio que no es un Usuario real: no tiene get_full_name y no
+        # cabe en la FK. Tratarlo como usuario tumbaba el registro entero.
+        if usuario is not None and not isinstance(usuario, get_user_model()):
+            usuario = None
         if accion == 'login_fallido' or accion == 'login_bloqueado':
             usuario = None
         if usuario:
@@ -119,6 +141,13 @@ class AuditLogMiddleware(MiddlewareMixin):
             metodo_http=audit_data['method'],
             url_accedida=audit_data['path']
         )
+
+    def _error_respuesta(self, response):
+        """El campo 'error' de una respuesta JSON de la API, para el registro."""
+        try:
+            return str(json.loads(response.content).get('error', ''))[:300]
+        except Exception:
+            return ''
 
     def _extraer_objeto_id(self, request):
         """Primer UUID o número de la URL (el objeto afectado)."""
@@ -161,9 +190,9 @@ class AuditLogMiddleware(MiddlewareMixin):
             # lo consumió el parser de archivos y tocar request.body lanza
             # RawPostDataException. Antes eso pasaba en cada imagen subida al
             # feed: llenaba el log de avisos y dejaba la acción sin auditar.
-            elif request.content_type == 'application/json' and request.body:
+            elif request.content_type == 'application/json' and getattr(request, '_audit_data', {}).get('json'):
                 try:
-                    cambios = json.loads(request.body)
+                    cambios = json.loads(request._audit_data['json'])
                     if isinstance(cambios, dict):
                         cambios = {
                             clave: valor for clave, valor in cambios.items()

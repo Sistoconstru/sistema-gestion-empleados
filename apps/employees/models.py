@@ -149,6 +149,43 @@ class Empleado(BaseModel):
         max_length=40, choices=MOTIVOS_RETIRO, blank=True,
         help_text="Motivo del retiro registrado por RRHH (Odoo).",
     )
+    # Causa real del retiro, enviada por Odoo. `motivo_retiro` describe cómo
+    # terminó el contrato (término fijo, indefinido…) y no distingue una
+    # renuncia de un despido; esto sí. Ver docs/INTEGRACION_ODOO_RETIROS.md.
+    CAUSAS_RETIRO = [
+        ('renuncia_voluntaria', 'Renuncia voluntaria'),
+        ('mutuo_acuerdo', 'Mutuo acuerdo'),
+        ('abandono_cargo', 'Abandono del cargo'),
+        ('justa_causa', 'Terminación con justa causa'),
+        ('sin_justa_causa', 'Terminación sin justa causa'),
+        ('periodo_prueba', 'No superó el periodo de prueba'),
+        ('vencimiento_termino_fijo', 'Vencimiento de término fijo'),
+        ('fin_obra_labor', 'Fin de obra o labor'),
+        ('fin_aprendizaje', 'Fin de contrato de aprendizaje'),
+        ('pension', 'Pensión'),
+        ('fallecimiento', 'Fallecimiento'),
+        ('otra', 'Otra'),
+    ]
+    GRUPO_CAUSA_RETIRO = {
+        'renuncia_voluntaria': 'Voluntario', 'mutuo_acuerdo': 'Voluntario', 'abandono_cargo': 'Voluntario',
+        'justa_causa': 'Involuntario', 'sin_justa_causa': 'Involuntario', 'periodo_prueba': 'Involuntario',
+        'vencimiento_termino_fijo': 'Involuntario', 'fin_obra_labor': 'Involuntario',
+        'fin_aprendizaje': 'Involuntario',
+        'pension': 'Otro', 'fallecimiento': 'Otro', 'otra': 'Otro',
+    }
+    causa_retiro = models.CharField(
+        max_length=40, choices=CAUSAS_RETIRO, blank=True,
+        help_text="Causa real del retiro (renuncia, despido…), enviada por Odoo.",
+    )
+    causa_retiro_detalle = models.CharField(
+        max_length=200, blank=True,
+        help_text="Nombre de la causa tal como está en Odoo (p. ej. su razón de salida).",
+    )
+
+    @property
+    def grupo_causa_retiro(self):
+        """'Voluntario', 'Involuntario', 'Otro' o '' si no hay causa."""
+        return self.GRUPO_CAUSA_RETIRO.get(self.causa_retiro, '')
     observacion_retiro = models.TextField(
         blank=True,
         help_text="Observación libre del retiro (Odoo).",
