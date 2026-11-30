@@ -60,6 +60,9 @@ urlpatterns = [
     path('novedades/<int:pk>/eliminar/', views.novedad_eliminar, name='novedad_eliminar'),
     path('novedades/export/excel/', views.novedades_export_excel_jefe, name='novedades_export_excel'),
     path('novedades/aprobacion/', views.novedades_aprobacion, name='novedades_aprobacion'),
+    # El empleado ve las novedades que su jefe le registró
+    path('mis-novedades/', views.mis_novedades, name='mis_novedades'),
+    path('mis-novedades/excel/', views.mis_novedades_excel, name='mis_novedades_excel'),
     # Novedades — RRHH (casos especiales, auto-aprobadas)
     path('admin/novedades/', views.novedades_rrhh_semana, name='novedades_rrhh_semana'),
     path('admin/novedades/export/excel/', views.novedades_rrhh_export_excel, name='novedades_rrhh_export_excel'),

@@ -1322,64 +1322,25 @@ class NovedadesReportView(StaffRequiredMixin, TemplateView):
     template_name = 'reports/novedades_report.html'
 
     def get_context_data(self, **kwargs):
-        from datetime import date, timedelta
         from apps.organizational.models import AreaEmpresa, Sede
         from apps.employees.models import NovedadNomina
+        from apps.employees.utils import novedades_filtros
         from django.db.models import Sum, Count
         context = super().get_context_data(**kwargs)
 
-        hoy = date.today()
-        # Semana actual por defecto (L-D)
-        fecha_desde_raw = (self.request.GET.get('desde') or '').strip()
-        fecha_hasta_raw = (self.request.GET.get('hasta') or '').strip()
-        estado_filtro = (self.request.GET.get('estado') or 'pendiente').strip()
-        area_id = (self.request.GET.get('area') or '').strip()
-        sede_id = (self.request.GET.get('sede') or '').strip()
+        filtros = novedades_filtros.leer(self.request.GET, estado_defecto='pendiente')
+        base = NovedadNomina.objects.select_related('empleado', 'registrado_por')
+        qs = novedades_filtros.aplicar(base, filtros)
 
-        try:
-            fecha_desde = datetime.strptime(fecha_desde_raw, '%Y-%m-%d').date() if fecha_desde_raw else (hoy - timedelta(days=hoy.weekday()))
-        except ValueError:
-            fecha_desde = hoy - timedelta(days=hoy.weekday())
-        try:
-            fecha_hasta = datetime.strptime(fecha_hasta_raw, '%Y-%m-%d').date() if fecha_hasta_raw else (fecha_desde + timedelta(days=6))
-        except ValueError:
-            fecha_hasta = fecha_desde + timedelta(days=6)
-        if fecha_desde > fecha_hasta:
-            fecha_desde, fecha_hasta = fecha_hasta, fecha_desde
+        # Contadores con los mismos filtros de la tabla (fechas, área, sede,
+        # tipo), salvo el estado: muestran los tres. Antes contaban todo el
+        # período sin importar área ni sede y no coincidían con la tabla.
+        sin_estado = novedades_filtros.aplicar(NovedadNomina.objects.all(), filtros, con_estado=False)
+        totales = novedades_filtros.contadores(sin_estado)
 
-        qs = NovedadNomina.objects.filter(
-            fecha__gte=fecha_desde, fecha__lte=fecha_hasta,
-        ).select_related('empleado', 'registrado_por')
-
-        if estado_filtro in ('pendiente', 'aprobada', 'rechazada'):
-            qs = qs.filter(estado_aprobacion=estado_filtro)
-        if area_id:
-            qs = qs.filter(
-                empleado__historialcargo__cargo__area_id=area_id,
-                empleado__historialcargo__activo=True,
-            ).distinct()
-        if sede_id:
-            qs = qs.filter(empleado__sede_id=sede_id)
-
-        # KPIs
-        totales_por_estado = NovedadNomina.objects.filter(
-            fecha__gte=fecha_desde, fecha__lte=fecha_hasta,
-        ).values('estado_aprobacion').annotate(
-            n=Count('id'), horas=Sum('total_horas'),
-        )
-        kpis = {'pendiente': 0, 'aprobada': 0, 'rechazada': 0, 'total': 0}
-        horas = {'pendiente': 0, 'aprobada': 0, 'rechazada': 0, 'total': 0}
-        for row in totales_por_estado:
-            k = row['estado_aprobacion']
-            kpis[k] = row['n']
-            horas[k] = row['horas'] or 0
-            kpis['total'] += row['n']
-            horas['total'] += row['horas'] or 0
-
-        # Ranking: empleados con más horas extras en el período (aprobadas + pendientes)
+        # Ranking: empleados con más horas en el período (aprobadas + pendientes)
         por_empleado = (
-            NovedadNomina.objects.filter(fecha__gte=fecha_desde, fecha__lte=fecha_hasta)
-            .exclude(estado_aprobacion='rechazada')
+            sin_estado.exclude(estado_aprobacion='rechazada')
             .values('empleado__id', 'empleado__nombres', 'empleado__apellidos', 'empleado__numero_documento')
             .annotate(total_horas=Sum('total_horas'), total_novedades=Count('id'))
             .order_by('-total_horas')[:30]
@@ -1387,16 +1348,18 @@ class NovedadesReportView(StaffRequiredMixin, TemplateView):
 
         context.update({
             'novedades': qs.order_by('-fecha', 'empleado__apellidos'),
-            'fecha_desde': fecha_desde,
-            'fecha_hasta': fecha_hasta,
-            'estado_filtro': estado_filtro,
-            'kpis': kpis,
-            'horas': horas,
+            'fecha_desde': filtros.fecha_desde,
+            'fecha_hasta': filtros.fecha_hasta,
+            'estado_filtro': filtros.estado,
+            'kpis': totales['kpis'],
+            'horas': totales['horas'],
             'por_empleado': por_empleado,
             'areas': AreaEmpresa.objects.filter(activa=True).order_by('nombre'),
             'sedes': Sede.objects.filter(activa=True).order_by('nombre'),
-            'area_seleccionada': int(area_id) if area_id.isdigit() else None,
-            'sede_seleccionada': sede_id or None,
+            'area_seleccionada': int(filtros.area_id) if filtros.area_id.isdigit() else None,
+            'sede_seleccionada': filtros.sede_id or None,
+            'tipo_seleccionado': filtros.tipo,
+            'tipo_opciones': novedades_filtros.opciones_tipo(),
         })
         return context
 
@@ -1450,13 +1413,14 @@ class NovedadesAccionView(View):
         referer = request.META.get('HTTP_REFERER', '')
         if referer:
             qs_parsed = parse_qs(urlparse(referer).query)
-            # Preservar desde/hasta/area/sede — pero forzar estado=pendiente
+            # Preservar desde/hasta/area/sede/tipo — pero forzar estado=pendiente
+            from urllib.parse import urlencode
             preservados = {}
-            for k in ('desde', 'hasta', 'area', 'sede'):
+            for k in ('desde', 'hasta', 'area', 'sede', 'tipo'):
                 if k in qs_parsed and qs_parsed[k]:
                     preservados[k] = qs_parsed[k][0]
             if preservados:
-                query_extra = '&' + '&'.join(f'{k}={v}' for k, v in preservados.items())
+                query_extra = '&' + urlencode(preservados)
         redirect_url = f'{base_url}?estado=pendiente{query_extra}'
 
         if accion not in ('aprobar', 'rechazar'):
@@ -1519,79 +1483,27 @@ class NovedadesExportExcelView(StaffRequiredMixin, View):
     """
 
     def get(self, request):
-        from datetime import date, timedelta
         from apps.employees.models import NovedadNomina
+        from apps.employees.utils import novedades_filtros
         from apps.employees.utils.excel_novedades import (
             generar_excel_novedades, nombre_archivo_novedades,
         )
-        from django.contrib import messages as django_messages
-        from django.shortcuts import redirect
 
-        if not request.user.is_staff:
-            django_messages.error(request, 'Solo RRHH puede acceder al reporte global. Usa el botón Exportar en Mis novedades del equipo.')
-            return redirect('reports:novedades_report')
-
-        # Filtros
-        hoy = date.today()
-        fecha_desde_raw = (request.GET.get('desde') or '').strip()
-        fecha_hasta_raw = (request.GET.get('hasta') or '').strip()
-        estado_filtro = (request.GET.get('estado') or 'todas').strip()
-        area_id = (request.GET.get('area') or '').strip()
-        sede_id = (request.GET.get('sede') or '').strip()
-
-        try:
-            fecha_desde = datetime.strptime(fecha_desde_raw, '%Y-%m-%d').date() if fecha_desde_raw else (hoy - timedelta(days=hoy.weekday()))
-        except ValueError:
-            fecha_desde = hoy - timedelta(days=hoy.weekday())
-        try:
-            fecha_hasta = datetime.strptime(fecha_hasta_raw, '%Y-%m-%d').date() if fecha_hasta_raw else (fecha_desde + timedelta(days=6))
-        except ValueError:
-            fecha_hasta = fecha_desde + timedelta(days=6)
-        if fecha_desde > fecha_hasta:
-            fecha_desde, fecha_hasta = fecha_hasta, fecha_desde
-
-        qs = NovedadNomina.objects.filter(
-            fecha__gte=fecha_desde, fecha__lte=fecha_hasta,
-        ).select_related('empleado', 'registrado_por', 'aprobado_por_rrhh')
-
-        filtros_partes = []
-        if estado_filtro in ('pendiente', 'aprobada', 'rechazada'):
-            qs = qs.filter(estado_aprobacion=estado_filtro)
-            filtros_partes.append(f'Estado: {estado_filtro}')
-        if area_id:
-            qs = qs.filter(
-                empleado__historialcargo__cargo__area_id=area_id,
-                empleado__historialcargo__activo=True,
-            ).distinct()
-            try:
-                from apps.organizational.models import AreaEmpresa
-                area_obj = AreaEmpresa.objects.filter(pk=area_id).first()
-                if area_obj:
-                    filtros_partes.append(f'Área: {area_obj.nombre}')
-            except Exception:
-                pass
-        if sede_id:
-            qs = qs.filter(empleado__sede_id=sede_id)
-            try:
-                from apps.organizational.models import Sede
-                sede_obj = Sede.objects.filter(pk=sede_id).first()
-                if sede_obj:
-                    filtros_partes.append(f'Sede: {sede_obj.nombre}')
-            except Exception:
-                pass
-
-        qs = qs.order_by('fecha', 'empleado__apellidos', 'hora_inicio')
-        filtros_desc = ' · '.join(filtros_partes) if filtros_partes else 'Sin filtros adicionales'
+        filtros = novedades_filtros.leer(request.GET, estado_defecto='todas')
+        qs = novedades_filtros.aplicar(
+            NovedadNomina.objects.select_related('empleado', 'registrado_por', 'aprobado_por_rrhh'),
+            filtros,
+        ).order_by('fecha', 'empleado__apellidos', 'hora_inicio')
 
         contenido = generar_excel_novedades(
             list(qs),
             titulo='Novedades de nómina — Reporte RRHH',
-            fecha_desde=fecha_desde,
-            fecha_hasta=fecha_hasta,
-            filtros_desc=filtros_desc,
+            fecha_desde=filtros.fecha_desde,
+            fecha_hasta=filtros.fecha_hasta,
+            filtros_desc=' · '.join(filtros.partes) or 'Sin filtros adicionales',
             contexto_scope='Todas las áreas y sedes',
         )
-        filename = nombre_archivo_novedades('novedades_rrhh', fecha_desde, fecha_hasta)
+        filename = nombre_archivo_novedades('novedades_rrhh', filtros.fecha_desde, filtros.fecha_hasta)
 
         response = HttpResponse(
             contenido,

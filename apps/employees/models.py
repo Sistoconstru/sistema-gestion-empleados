@@ -818,6 +818,18 @@ class NovedadNomina(BaseModel):
         ('vigilancia', 'Vigilancia'),
     ]
 
+    # Agrupación de tipos para filtrar por familia en los reportes.
+    FAMILIAS = {
+        'horas_extras': ('Horas extras', [
+            'hora_extra_diurna', 'hora_extra_nocturna',
+            'hora_extra_dominical_diurna', 'hora_extra_dominical_nocturna',
+        ]),
+        'recargos': ('Recargos', [
+            'recargo_nocturno', 'recargo_dominical_diurno', 'recargo_dominical_nocturno',
+        ]),
+        'vigilancia': ('Vigilancia', ['vigilancia']),
+    }
+
     ESTADO_APROBACION_CHOICES = [
         ('pendiente', 'Pendiente de aprobación'),
         ('aprobada', 'Aprobada por RRHH'),

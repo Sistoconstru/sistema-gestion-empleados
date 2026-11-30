@@ -6445,3 +6445,96 @@ def vacaciones_admin_panel(request):
         'estado_choices': SolicitudVacacion.ESTADO_CHOICES,
         'filtros': request.GET,
     })
+
+
+# =============================================================================
+# MIS NOVEDADES (el empleado ve lo que su jefe le registró)
+# =============================================================================
+
+def _filtros_mis_novedades(request):
+    """Mes en curso por defecto; el empleado elige período, estado y tipo."""
+    import calendar
+    from datetime import date
+    from apps.employees.utils import novedades_filtros
+
+    hoy = date.today()
+    primero = hoy.replace(day=1)
+    ultimo = hoy.replace(day=calendar.monthrange(hoy.year, hoy.month)[1])
+    return novedades_filtros.leer(request.GET, estado_defecto='todas',
+                                  desde_defecto=primero, hasta_defecto=ultimo)
+
+
+@login_required
+def mis_novedades(request):
+    """Horas extras, recargos y vigilancia que el jefe le registró al empleado.
+
+    Solo las propias: el queryset parte de empleado=<el del usuario>, así que
+    nadie ve las de otro aunque cambie los parámetros de la URL.
+    """
+    from django.db.models import Sum
+    from apps.employees.utils import novedades_filtros
+
+    empleado = Empleado.objects.filter(usuario=request.user).first()
+    if not empleado:
+        messages.info(request, 'Tu usuario no está vinculado a un empleado.')
+        return redirect('core:dashboard')
+
+    filtros = _filtros_mis_novedades(request)
+    propias = NovedadNomina.objects.filter(empleado=empleado)
+    qs = novedades_filtros.aplicar(propias.select_related('registrado_por'), filtros)
+    sin_estado = novedades_filtros.aplicar(propias, filtros, con_estado=False)
+
+    etiquetas = dict(NovedadNomina.TIPO_CHOICES)
+    por_tipo = [
+        {'tipo': etiquetas.get(f['tipo'], f['tipo']), 'horas': f['h']}
+        for f in sin_estado.exclude(estado_aprobacion='rechazada')
+        .values('tipo').annotate(h=Sum('total_horas')).order_by('-h')
+    ]
+
+    return render(request, 'employees/novedades/mis_novedades.html', {
+        'empleado': empleado,
+        'novedades': qs.order_by('-fecha', '-hora_inicio'),
+        'fecha_desde': filtros.fecha_desde,
+        'fecha_hasta': filtros.fecha_hasta,
+        'estado_filtro': filtros.estado,
+        'tipo_seleccionado': filtros.tipo,
+        'tipo_opciones': novedades_filtros.opciones_tipo(),
+        'por_tipo': por_tipo,
+        **novedades_filtros.contadores(sin_estado),
+    })
+
+
+@login_required
+def mis_novedades_excel(request):
+    """El mismo Excel de RRHH, solo con las novedades del empleado."""
+    from apps.employees.utils import novedades_filtros
+    from apps.employees.utils.excel_novedades import generar_excel_novedades, nombre_archivo_novedades
+
+    empleado = Empleado.objects.filter(usuario=request.user).first()
+    if not empleado:
+        messages.info(request, 'Tu usuario no está vinculado a un empleado.')
+        return redirect('core:dashboard')
+
+    filtros = _filtros_mis_novedades(request)
+    qs = novedades_filtros.aplicar(
+        NovedadNomina.objects.filter(empleado=empleado)
+        .select_related('empleado', 'registrado_por', 'aprobado_por_rrhh'),
+        filtros,
+    ).order_by('fecha', 'hora_inicio')
+
+    contenido = generar_excel_novedades(
+        list(qs),
+        titulo='Mis novedades de nómina',
+        fecha_desde=filtros.fecha_desde,
+        fecha_hasta=filtros.fecha_hasta,
+        filtros_desc=' · '.join(filtros.partes) or 'Sin filtros adicionales',
+        contexto_scope=f'{empleado.nombre_completo} (CC {empleado.numero_documento})',
+    )
+    response = HttpResponse(
+        contenido,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    nombre = nombre_archivo_novedades('mis_novedades', filtros.fecha_desde, filtros.fecha_hasta)
+    response['Content-Disposition'] = f'attachment; filename="{nombre}"'
+    response['Cache-Control'] = 'no-store'
+    return response

@@ -1,0 +1,170 @@
+{% extends 'base.html' %}
+
+{% block title %}Mis novedades de nómina{% endblock %}
+
+{% block breadcrumb_items %}
+<li class="breadcrumb-item"><a href="{% url 'employees:empleado_perfil' %}">Mi perfil</a></li>
+<li class="breadcrumb-item active">Mis novedades</li>
+{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card bg-corporativo text-white border-corporativo">
+            <div class="card-body d-flex align-items-center flex-wrap gap-3">
+                <div class="bg-white bg-opacity-25 rounded-circle"
+                     style="width: 72px; height: 72px; display: flex; align-items: center; justify-content: center;">
+                    <i class="fas fa-business-time fa-2x text-white"></i>
+                </div>
+                <div class="flex-grow-1">
+                    <h2 class="mb-1">Mis novedades de nómina</h2>
+                    <div class="small opacity-75">
+                        Horas extras, recargos y vigilancia que tu jefe te registró.
+                        Talento Humano las aprueba antes de pagarlas en la nómina.
+                        Si ves algo que no corresponde, habla con tu jefe.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<form method="get" class="card mb-4">
+    <div class="card-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-6 col-md-3">
+                <label class="form-label">Desde</label>
+                <input type="date" name="desde" value="{{ fecha_desde|date:'Y-m-d' }}" class="form-control">
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label">Hasta</label>
+                <input type="date" name="hasta" value="{{ fecha_hasta|date:'Y-m-d' }}" class="form-control">
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label">Estado</label>
+                <select name="estado" class="form-select">
+                    <option value="todas" {% if estado_filtro == 'todas' %}selected{% endif %}>Todas</option>
+                    <option value="pendiente" {% if estado_filtro == 'pendiente' %}selected{% endif %}>Pendientes</option>
+                    <option value="aprobada" {% if estado_filtro == 'aprobada' %}selected{% endif %}>Aprobadas</option>
+                    <option value="rechazada" {% if estado_filtro == 'rechazada' %}selected{% endif %}>Rechazadas</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-4">
+                <label class="form-label">Tipo</label>
+                <select name="tipo" class="form-select">
+                    <option value="">Todos los tipos</option>
+                    {% for grupo, opciones in tipo_opciones %}
+                        <optgroup label="{{ grupo }}">
+                            {% for valor, etiqueta in opciones %}
+                                <option value="{{ valor }}" {% if tipo_seleccionado == valor %}selected{% endif %}>{{ etiqueta }}</option>
+                            {% endfor %}
+                        </optgroup>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-12 d-flex justify-content-end gap-2 flex-wrap">
+                <a class="btn btn-outline-success"
+                   href="{% url 'employees:mis_novedades_excel' %}?desde={{ fecha_desde|date:'Y-m-d' }}&hasta={{ fecha_hasta|date:'Y-m-d' }}&estado={{ estado_filtro }}{% if tipo_seleccionado %}&tipo={{ tipo_seleccionado|urlencode }}{% endif %}">
+                    <i class="fas fa-file-excel me-1"></i>Descargar Excel
+                </a>
+                <button type="submit" class="btn btn-corporativo">
+                    <i class="fas fa-search me-1"></i>Ver
+                </button>
+            </div>
+        </div>
+    </div>
+</form>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="card border-warning h-100"><div class="card-body text-center">
+            <div class="text-muted small">Pendientes</div>
+            <div class="fs-3 fw-bold text-warning">{{ horas.pendiente }}h</div>
+            <div class="text-muted small">{{ kpis.pendiente }} registro{{ kpis.pendiente|pluralize }}</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card border-success h-100"><div class="card-body text-center">
+            <div class="text-muted small">Aprobadas</div>
+            <div class="fs-3 fw-bold text-success">{{ horas.aprobada }}h</div>
+            <div class="text-muted small">{{ kpis.aprobada }} registro{{ kpis.aprobada|pluralize }}</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card border-danger h-100"><div class="card-body text-center">
+            <div class="text-muted small">Rechazadas</div>
+            <div class="fs-3 fw-bold text-danger">{{ horas.rechazada }}h</div>
+            <div class="text-muted small">{{ kpis.rechazada }} registro{{ kpis.rechazada|pluralize }}</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card border-info h-100"><div class="card-body text-center">
+            <div class="text-muted small">Total del período</div>
+            <div class="fs-3 fw-bold text-info">{{ horas.total }}h</div>
+            <div class="text-muted small">{{ kpis.total }} registro{{ kpis.total|pluralize }}</div>
+        </div></div>
+    </div>
+</div>
+
+{% if por_tipo %}
+<div class="card mb-4">
+    <div class="card-header bg-light"><i class="fas fa-layer-group me-2"></i>Horas por tipo <small class="text-muted">(pendientes + aprobadas)</small></div>
+    <ul class="list-group list-group-flush">
+        {% for t in por_tipo %}
+        <li class="list-group-item d-flex justify-content-between">
+            <span>{{ t.tipo }}</span><strong>{{ t.horas }}h</strong>
+        </li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+
+<div class="card border-corporativo shadow-sm">
+    <div class="card-header bg-light">
+        <i class="fas fa-list me-2"></i>Detalle <span class="badge bg-corporativo ms-1">{{ novedades|length }}</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Fecha</th>
+                    <th>Tipo</th>
+                    <th class="text-center">Horas</th>
+                    <th>Motivo</th>
+                    <th>Registró</th>
+                    <th>Estado</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for n in novedades %}
+                <tr>
+                    <td class="text-nowrap">{{ n.fecha|date:"d/m/Y (D)" }}</td>
+                    <td class="small">{{ n.get_tipo_display }}</td>
+                    <td class="text-center">
+                        <strong>{{ n.total_horas }}h</strong>
+                        {% if n.hora_inicio %}<div class="small text-muted">{{ n.hora_inicio|time:"H:i" }} — {{ n.hora_fin|time:"H:i"|default:"?" }}</div>{% endif %}
+                    </td>
+                    <td class="small">{{ n.motivo|default:"—" }}</td>
+                    <td class="small">{{ n.registrado_por.nombre_completo|default:"—" }}</td>
+                    <td>
+                        {% if n.estado_aprobacion == 'pendiente' %}
+                            <span class="badge bg-warning text-dark">Pendiente</span>
+                        {% elif n.estado_aprobacion == 'aprobada' %}
+                            <span class="badge bg-success">Aprobada</span>
+                        {% else %}
+                            <span class="badge bg-danger">Rechazada</span>
+                            {% if n.motivo_rechazo %}<div class="small text-danger">{{ n.motivo_rechazo }}</div>{% endif %}
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="text-center text-muted py-4">
+                    <i class="fas fa-inbox fa-2x mb-2 d-block"></i>
+                    No tienes novedades registradas en este período.
+                </td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

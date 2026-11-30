@@ -59,7 +59,20 @@
                     <option value="todas" {% if estado_filtro == 'todas' %}selected{% endif %}>Todas</option>
                 </select>
             </div>
-            <div class="col-md-3">
+            <div class="col-md-2">
+                <label class="form-label">Tipo de novedad</label>
+                <select name="tipo" class="form-select">
+                    <option value="">Todos los tipos</option>
+                    {% for grupo, opciones in tipo_opciones %}
+                        <optgroup label="{{ grupo }}">
+                            {% for valor, etiqueta in opciones %}
+                                <option value="{{ valor }}" {% if tipo_seleccionado == valor %}selected{% endif %}>{{ etiqueta }}</option>
+                            {% endfor %}
+                        </optgroup>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
                 <label class="form-label">Área</label>
                 <select name="area" class="form-select">
                     <option value="">Todas</option>
@@ -68,7 +81,7 @@
                     {% endfor %}
                 </select>
             </div>
-            <div class="col-md-3">
+            <div class="col-md-2">
                 <label class="form-label">Sede</label>
                 <select name="sede" class="form-select">
                     <option value="">Todas</option>
@@ -79,7 +92,7 @@
             </div>
             <div class="col-12 d-flex justify-content-end gap-2">
                 <a class="btn btn-outline-success"
-                   href="{% url 'reports:novedades_export_excel' %}?desde={{ fecha_desde|date:'Y-m-d' }}&hasta={{ fecha_hasta|date:'Y-m-d' }}&estado={{ estado_filtro }}{% if area_seleccionada %}&area={{ area_seleccionada }}{% endif %}{% if sede_seleccionada %}&sede={{ sede_seleccionada }}{% endif %}"
+                   href="{% url 'reports:novedades_export_excel' %}?desde={{ fecha_desde|date:'Y-m-d' }}&hasta={{ fecha_hasta|date:'Y-m-d' }}&estado={{ estado_filtro }}{% if area_seleccionada %}&area={{ area_seleccionada }}{% endif %}{% if sede_seleccionada %}&sede={{ sede_seleccionada }}{% endif %}{% if tipo_seleccionado %}&tipo={{ tipo_seleccionado|urlencode }}{% endif %}"
                    title="Exportar a Excel con los filtros aplicados">
                     <i class="fas fa-file-excel me-1"></i>Exportar Excel
                 </a>

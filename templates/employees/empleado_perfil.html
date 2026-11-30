@@ -267,6 +267,14 @@
                         </a>
                     </div>
 
+                    <div class="col-md-3 col-sm-6 mb-3">
+                        <a href="{% url 'employees:mis_novedades' %}" class="btn btn-outline-corporativo w-100 h-100 py-3 position-relative">
+                            <i class="fas fa-business-time fa-2x d-block mb-2"></i>
+                            <strong>Mis novedades</strong>
+                            <div class="small text-muted">Horas extras y recargos que te registró tu jefe</div>
+                        </a>
+                    </div>
+
                     {% if es_conductor_flota %}
                         <div class="col-md-3 col-sm-6 mb-3">
                             <a href="{% url 'transporte:mis_gastos' %}" class="btn btn-outline-corporativo w-100 h-100 py-3 position-relative">
