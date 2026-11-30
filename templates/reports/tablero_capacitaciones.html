@@ -1,0 +1,97 @@
+{% extends 'reports/tablero_base.html' %}
+
+{% block tablero_slicers %}
+<select id="sl-area" class="form-select form-select-sm w-auto" aria-label="Área"></select>
+<select id="sl-sede" class="form-select form-select-sm w-auto" aria-label="Sede"></select>
+<select id="sl-obligatoria" class="form-select form-select-sm w-auto" aria-label="Obligatoria"></select>
+{% endblock %}
+
+{% block tablero_kpis %}
+<div class="row g-2 mb-3">
+    <div class="col-6 col-md-4 col-xl-2"><div class="tablero-kpi"><div class="k-titulo">Inscripciones</div><div class="k-valor" id="k-total">—</div><div class="k-sub">en el período</div></div></div>
+    <div class="col-6 col-md-4 col-xl-2"><div class="tablero-kpi"><div class="k-titulo">Cumplimiento</div><div class="k-valor text-success" id="k-cumplimiento">—</div><div class="k-sub">finalizadas</div></div></div>
+    <div class="col-6 col-md-4 col-xl-2"><div class="tablero-kpi"><div class="k-titulo">En curso</div><div class="k-valor text-primary" id="k-curso">—</div><div class="k-sub">con avance</div></div></div>
+    <div class="col-6 col-md-4 col-xl-2"><div class="tablero-kpi"><div class="k-titulo">Sin iniciar</div><div class="k-valor" id="k-sin">—</div><div class="k-sub">inscritos que no empiezan</div></div></div>
+    <div class="col-6 col-md-4 col-xl-2"><div class="tablero-kpi"><div class="k-titulo">Vencidas</div><div class="k-valor text-danger" id="k-vencidas">—</div><div class="k-sub">pasó la fecha límite</div></div></div>
+    <div class="col-6 col-md-4 col-xl-2"><div class="tablero-kpi"><div class="k-titulo">Reprobadas</div><div class="k-valor text-danger" id="k-reprobadas">—</div><div class="k-sub">no alcanzaron el puntaje</div></div></div>
+</div>
+{% endblock %}
+
+{% block tablero_contenido %}
+<div class="row g-3 mb-3">
+    <div class="col-lg-4"><div class="tablero-card"><div class="card-header">Resultado <span class="ayuda">· clic para filtrar</span></div><div class="tablero-grafico alto"><canvas id="g-resultado"></canvas></div></div></div>
+    <div class="col-lg-8"><div class="tablero-card"><div class="card-header">Por capacitación <span class="ayuda">· top 15</span></div><div class="tablero-grafico alto"><canvas id="g-capacitacion"></canvas></div></div></div>
+    <div class="col-lg-8"><div class="tablero-card"><div class="card-header">Cumplimiento por área</div><div class="tablero-grafico"><canvas id="g-area"></canvas></div></div></div>
+    <div class="col-lg-4"><div class="tablero-card"><div class="card-header">Inscripciones por mes</div><div class="tablero-grafico"><canvas id="g-mes"></canvas></div></div></div>
+</div>
+
+<div class="tablero-card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>Inscripciones <span class="badge bg-corporativo" id="t-contador">0</span></span>
+        <div class="d-flex gap-2">
+            <input type="search" id="t-buscar" class="form-control form-control-sm" placeholder="Buscar…">
+            <button type="button" id="t-exportar" class="btn btn-sm btn-outline-success text-nowrap"><i class="fas fa-file-excel me-1"></i>Excel</button>
+        </div>
+    </div>
+    <div id="t-inscripciones" class="tabla-tablero"></div>
+</div>
+{% endblock %}
+
+{% block tablero_js %}
+{{ datos|json_script:"datos-tablero" }}
+<script>
+(function () {
+    const D = JSON.parse(document.getElementById('datos-tablero').textContent);
+    const cuenta = (f, r) => f.filter(x => x.resultado === r).length;
+    const series = [
+        {nombre: 'Finalizadas', color: '#0e5f3f', filtro: x => x.resultado === 'Finalizada'},
+        {nombre: 'En curso / sin iniciar', color: '#2c7be5', filtro: x => x.resultado === 'En curso' || x.resultado === 'Sin iniciar'},
+        {nombre: 'Vencidas / reprobadas', color: '#d64545', filtro: x => x.resultado === 'Vencida' || x.resultado === 'Reprobada'},
+    ];
+    const cumplimiento = f => {
+        const validas = f.filter(x => x.resultado !== 'Cancelada');
+        return validas.length ? 100 * cuenta(validas, 'Finalizada') / validas.length : null;
+    };
+    new Tablero({
+        datos: D.filas,
+        periodo: '{{ periodo.texto }}',
+        dimensiones: {area: 'Área', sede: 'Sede', capacitacion: 'Capacitación', resultado: 'Resultado', obligatoria: 'Tipo', mes: 'Mes'},
+        chips: '#chips-filtros', limpiar: '#limpiar-filtros',
+        slicers: [{el: '#sl-area', dimension: 'area', todos: 'Todas las áreas'},
+                  {el: '#sl-sede', dimension: 'sede', todos: 'Todas las sedes'},
+                  {el: '#sl-obligatoria', dimension: 'obligatoria', todos: 'Obligatorias y voluntarias'}],
+        kpis: [
+            {el: '#k-total', calc: f => f.length},
+            {el: '#k-cumplimiento', calc: cumplimiento, formato: v => v === null ? '—' : `${Tablero.fmt(v, 0)}%`},
+            {el: '#k-curso', calc: f => cuenta(f, 'En curso')},
+            {el: '#k-sin', calc: f => cuenta(f, 'Sin iniciar')},
+            {el: '#k-vencidas', calc: f => cuenta(f, 'Vencida')},
+            {el: '#k-reprobadas', calc: f => cuenta(f, 'Reprobada')},
+        ],
+        graficos: [
+            {el: 'g-resultado', tipo: 'doughnut', dimension: 'resultado', unidad: 'inscripciones'},
+            {el: 'g-capacitacion', tipo: 'barH', dimension: 'capacitacion', series, apilado: true, maximo: 15,
+             unidad: 'inscripciones', porcentajeEnTooltip: false,
+             detalle: f => `Cumplimiento: ${Tablero.fmt(cumplimiento(f), 0)}%`},
+            {el: 'g-area', tipo: 'bar', dimension: 'area', series, apilado: true, unidad: 'inscripciones',
+             porcentajeEnTooltip: false, detalle: f => `Cumplimiento: ${Tablero.fmt(cumplimiento(f), 0)}%`},
+            {el: 'g-mes', tipo: 'bar', dimension: 'mes', orden: 'etiqueta', unidad: 'inscripciones'},
+        ],
+        tablas: [{
+            el: '#t-inscripciones', buscar: '#t-buscar', exportar: '#t-exportar', contador: '#t-contador',
+            titulo: 'Capacitaciones', nombreArchivo: 'capacitaciones', orden: 'inscripcion', desc: true,
+            columnas: [
+                {campo: 'empleado', titulo: 'Empleado', enlace: 'url', ancho: 32},
+                {campo: 'area', titulo: 'Área', ancho: 20},
+                {campo: 'capacitacion', titulo: 'Capacitación', ancho: 34},
+                {campo: 'obligatoria', titulo: 'Tipo'},
+                {campo: 'inscripcion', titulo: 'Inscripción'},
+                {campo: 'limite', titulo: 'Fecha límite'},
+                {campo: 'avance', titulo: 'Avance', formato: v => `${v}%`, valorExcel: v => `${v}%`, clase: 'text-end'},
+                {campo: 'resultado', titulo: 'Resultado'},
+            ],
+        }],
+    });
+})();
+</script>
+{% endblock %}

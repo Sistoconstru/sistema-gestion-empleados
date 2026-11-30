@@ -1,0 +1,87 @@
+{% extends 'reports/tablero_base.html' %}
+
+{% block tablero_slicers %}
+<select id="sl-area" class="form-select form-select-sm w-auto" aria-label="Área"></select>
+<select id="sl-sede" class="form-select form-select-sm w-auto" aria-label="Sede"></select>
+{% endblock %}
+
+{% block tablero_kpis %}
+<div class="row g-2 mb-3">
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">De vacaciones hoy</div><div class="k-valor text-primary" id="k-hoy">—</div><div class="k-sub">aprobadas, en tiempo</div></div></div>
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">Salen en 30 días</div><div class="k-valor" id="k-proximas">—</div><div class="k-sub">aprobadas</div></div></div>
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">Pendientes de RRHH</div><div class="k-valor text-warning" id="k-pendientes">—</div><div class="k-sub">solicitudes por revisar</div></div></div>
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">Días aprobados</div><div class="k-valor text-success" id="k-dias">—</div><div class="k-sub" id="k-dias-sub"></div></div></div>
+</div>
+{% endblock %}
+
+{% block tablero_contenido %}
+<div class="row g-3 mb-3">
+    <div class="col-lg-8"><div class="tablero-card"><div class="card-header">Días aprobados por mes de inicio <span class="ayuda">· clic para filtrar</span></div><div class="tablero-grafico"><canvas id="g-mes"></canvas></div></div></div>
+    <div class="col-lg-4"><div class="tablero-card"><div class="card-header">Estado de las solicitudes</div><div class="tablero-grafico"><canvas id="g-estado"></canvas></div></div></div>
+    <div class="col-lg-8"><div class="tablero-card"><div class="card-header">Días aprobados por área</div><div class="tablero-grafico"><canvas id="g-area"></canvas></div></div></div>
+    <div class="col-lg-4"><div class="tablero-card"><div class="card-header">En tiempo o pagadas</div><div class="tablero-grafico"><canvas id="g-tipo"></canvas></div></div></div>
+</div>
+
+<div class="tablero-card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>Solicitudes <span class="badge bg-corporativo" id="t-contador">0</span></span>
+        <div class="d-flex gap-2">
+            <input type="search" id="t-buscar" class="form-control form-control-sm" placeholder="Buscar…">
+            <button type="button" id="t-exportar" class="btn btn-sm btn-outline-success text-nowrap"><i class="fas fa-file-excel me-1"></i>Excel</button>
+        </div>
+    </div>
+    <div id="t-vacaciones" class="tabla-tablero"></div>
+</div>
+{% endblock %}
+
+{% block tablero_js %}
+{{ datos|json_script:"datos-tablero" }}
+<script>
+(function () {
+    const D = JSON.parse(document.getElementById('datos-tablero').textContent);
+    const HOY = '{{ hoy }}';
+    const en30 = new Date(HOY); en30.setDate(en30.getDate() + 30);
+    const EN_30 = en30.toISOString().slice(0, 10);
+    const aprobadas = f => f.filter(x => x.estado_codigo === 'aprobada_rrhh');
+    const suma = f => f.reduce((a, x) => a + (Number(x.dias) || 0), 0);
+    new Tablero({
+        datos: D.filas,
+        periodo: '{{ periodo.texto }}',
+        dimensiones: {area: 'Área', sede: 'Sede', mes: 'Mes', estado: 'Estado', tipo: 'Tipo'},
+        etiquetas: {mes: D.etiquetas_mes},
+        chips: '#chips-filtros', limpiar: '#limpiar-filtros',
+        slicers: [{el: '#sl-area', dimension: 'area', todos: 'Todas las áreas'},
+                  {el: '#sl-sede', dimension: 'sede', todos: 'Todas las sedes'}],
+        kpis: [
+            {el: '#k-hoy', calc: f => aprobadas(f).filter(x => x.tipo_codigo === 'tiempo' && x.inicio <= HOY && x.fin >= HOY).length},
+            {el: '#k-proximas', calc: f => aprobadas(f).filter(x => x.tipo_codigo === 'tiempo' && x.inicio > HOY && x.inicio <= EN_30).length},
+            {el: '#k-pendientes', calc: f => f.filter(x => x.estado_codigo === 'enviada_pendiente_rrhh').length},
+            {el: '#k-dias', calc: f => suma(aprobadas(f)),
+             sub: {el: '#k-dias-sub', calc: f => `${Tablero.fmt(aprobadas(f).length)} solicitudes aprobadas`}},
+        ],
+        graficos: [
+            {el: 'g-mes', tipo: 'bar', dimension: 'mes', orden: D.meses, mostrarVacios: true, valor: 'dias',
+             prefiltro: x => x.estado_codigo === 'aprobada_rrhh', unidad: 'días',
+             detalle: f => `${f.length} solicitud(es)`},
+            {el: 'g-estado', tipo: 'doughnut', dimension: 'estado', unidad: 'solicitudes'},
+            {el: 'g-area', tipo: 'bar', dimension: 'area', valor: 'dias', prefiltro: x => x.estado_codigo === 'aprobada_rrhh',
+             unidad: 'días', detalle: f => `${new Set(f.map(x => x.documento)).size} persona(s)`},
+            {el: 'g-tipo', tipo: 'doughnut', dimension: 'tipo', valor: 'dias', prefiltro: x => x.estado_codigo === 'aprobada_rrhh', unidad: 'días'},
+        ],
+        tablas: [{
+            el: '#t-vacaciones', buscar: '#t-buscar', exportar: '#t-exportar', contador: '#t-contador',
+            titulo: 'Vacaciones', nombreArchivo: 'vacaciones', orden: 'inicio', desc: true,
+            columnas: [
+                {campo: 'empleado', titulo: 'Empleado', enlace: 'url', ancho: 32},
+                {campo: 'area', titulo: 'Área', ancho: 20},
+                {campo: 'inicio', titulo: 'Desde'},
+                {campo: 'fin', titulo: 'Hasta'},
+                {campo: 'dias', titulo: 'Días', clase: 'text-end'},
+                {campo: 'tipo', titulo: 'Tipo'},
+                {campo: 'estado', titulo: 'Estado', ancho: 24},
+            ],
+        }],
+    });
+})();
+</script>
+{% endblock %}

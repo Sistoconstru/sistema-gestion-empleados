@@ -102,8 +102,19 @@ class DashboardView(StaffRequiredMixin, TemplateView):
             'satisfaccion_general': None,
             'encuestas_participaciones': participaciones,
             'encuestas_completadas': participaciones_completadas,
+            'encuestas_tasa': round(100 * participaciones_completadas / participaciones) if participaciones else None,
         })
 
+        # Indicadores y series de los gráficos (todo real; antes había
+        # porcentajes y una tabla escritos a mano en la plantilla).
+        from apps.reports import tableros
+        resumen = tableros.resumen_datos()
+        context.update({
+            'resumen': resumen,
+            'activo': 'index',
+            'inicio_mes': hoy.replace(day=1).isoformat(),
+            'hoy_iso': hoy.isoformat(),
+        })
         return context
 
 
@@ -1990,3 +2001,110 @@ class AprendicesSenaResolucionView(StaffRequiredMixin, View):
             'numero': res.numero,
             'cuota': res.cuota_aprendices,
         })
+
+
+# =============================================================================
+# TABLEROS INTERACTIVOS (comportamiento tipo Power BI)
+# Los datos los arma apps/reports/tableros.py; el cruce lo hace
+# static/js/tablero_interactivo.js en el navegador.
+# =============================================================================
+
+class _TableroView(StaffRequiredMixin, TemplateView):
+    titulo = ''
+    descripcion = ''
+    activo = ''
+    usa_periodo = True
+    periodo_defecto = 'anio'
+
+    def datos(self, periodo):
+        return {}
+
+    def get_context_data(self, **kwargs):
+        from apps.reports import tableros
+        context = super().get_context_data(**kwargs)
+        periodo = tableros.periodo_de(self.request, self.periodo_defecto)
+        context.update({
+            'titulo': self.titulo, 'descripcion': self.descripcion, 'activo': self.activo,
+            'usa_periodo': self.usa_periodo, 'periodo': periodo,
+            'datos': self.datos(periodo),
+            'hoy': timezone.localdate().isoformat(),
+        })
+        return context
+
+
+class PlantaReportView(_TableroView):
+    template_name = 'reports/tablero_planta.html'
+    titulo = 'Planta de personal'
+    descripcion = 'Empleados vigentes (activos, en prueba, vacaciones, licencia o suspendidos).'
+    activo = 'planta'
+    usa_periodo = False
+
+    def datos(self, periodo):
+        from apps.reports import tableros
+        return {'filas': tableros.planta_filas(),
+                'orden_antiguedad': tableros.ORDEN_ANTIGUEDAD, 'orden_edad': tableros.ORDEN_EDAD}
+
+
+class RotacionReportView(_TableroView):
+    template_name = 'reports/tablero_rotacion.html'
+    titulo = 'Rotación de personal'
+    descripcion = 'Ingresos y retiros del período.'
+    activo = 'rotacion'
+    periodo_defecto = '12m'
+
+    def datos(self, periodo):
+        from apps.reports import tableros
+        datos = tableros.rotacion_datos(periodo['desde'], periodo['hasta'])
+        datos['planta'] = [{'area': f['area'], 'sede': f['sede'], 'cargo': f['cargo']} for f in tableros.planta_filas()]
+        datos['etiquetas_mes'] = {m: tableros.etiqueta_mes(m) for m in datos['meses']}
+        datos['orden_antiguedad'] = tableros.ORDEN_ANTIGUEDAD
+        return datos
+
+
+class DocumentosReportView(_TableroView):
+    template_name = 'reports/tablero_documentos.html'
+    titulo = 'Documentos'
+    descripcion = 'Documentos requeridos (obligatorios + los de su cargo) de los empleados vigentes.'
+    activo = 'documentos'
+    usa_periodo = False
+
+    def datos(self, periodo):
+        from apps.reports import tableros
+        datos = tableros.documentos_datos()
+        datos['orden_pendiente'] = tableros.ORDEN_PENDIENTE
+        return datos
+
+
+class VacacionesReportView(_TableroView):
+    template_name = 'reports/tablero_vacaciones.html'
+    titulo = 'Vacaciones'
+    descripcion = 'Solicitudes que se cruzan con el período (en tiempo y pagadas en dinero).'
+    activo = 'vacaciones'
+
+    def datos(self, periodo):
+        from apps.reports import tableros
+        return {'filas': tableros.vacaciones_filas(periodo['desde'], periodo['hasta']),
+                'etiquetas_mes': {m: tableros.etiqueta_mes(m) for m in tableros.meses_entre(periodo['desde'], periodo['hasta'])},
+                'meses': tableros.meses_entre(periodo['desde'], periodo['hasta'])}
+
+
+class CapacitacionesReportView(_TableroView):
+    template_name = 'reports/tablero_capacitaciones.html'
+    titulo = 'Capacitaciones'
+    descripcion = 'Inscripciones hechas en el período y su resultado.'
+    activo = 'capacitaciones'
+
+    def datos(self, periodo):
+        from apps.reports import tableros
+        return {'filas': tableros.capacitaciones_filas(periodo['desde'], periodo['hasta'])}
+
+
+class ClimaReportView(_TableroView):
+    template_name = 'reports/tablero_encuestas.html'
+    titulo = 'Encuestas'
+    descripcion = 'Participación en las encuestas abiertas durante el período.'
+    activo = 'clima'
+
+    def datos(self, periodo):
+        from apps.reports import tableros
+        return {'filas': tableros.encuestas_filas(periodo['desde'], periodo['hasta'])}

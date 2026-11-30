@@ -1,0 +1,87 @@
+{% extends 'base.html' %}
+{% load static %}
+{% comment %}
+Base de los tableros interactivos (comportamiento tipo Power BI, ver
+static/js/tablero_interactivo.js). Cada reporte define:
+  - block tablero_kpis, tablero_contenido: el marcado
+  - block tablero_js: los datos (json_script) y la configuración del Tablero
+Contexto: titulo, descripcion, activo, usa_periodo, periodo (de tableros.periodo_de)
+{% endcomment %}
+
+{% block title %}{{ titulo }} | Reportes{% endblock %}
+
+{% block extra_css %}
+<style>
+.tablero-kpi { border: 1px solid #e2e8f0; border-radius: .5rem; background: #fff; padding: .6rem .8rem; height: 100%; }
+.tablero-kpi .k-titulo { font-size: .75rem; color: #6c757d; text-transform: uppercase; letter-spacing: .02em; }
+.tablero-kpi .k-valor { font-size: 1.6rem; font-weight: 700; line-height: 1.1; }
+.tablero-kpi .k-sub { font-size: .75rem; color: #6c757d; }
+a.tablero-kpi { display: block; color: inherit; text-decoration: none; transition: box-shadow .15s, transform .15s; }
+a.tablero-kpi:hover { box-shadow: 0 4px 12px rgba(0,0,0,.08); transform: translateY(-2px); }
+.tablero-card { border: 1px solid #e2e8f0; border-radius: .5rem; background: #fff; height: 100%; }
+.tablero-card .card-header { background: #fff; border-bottom: 1px solid #edf2f7; font-weight: 600; font-size: .9rem; padding: .5rem .8rem; }
+.tablero-card .card-header .ayuda { font-weight: 400; font-size: .75rem; color: #6c757d; }
+.tablero-grafico { position: relative; height: 260px; padding: .5rem; }
+.tablero-grafico.alto { height: 340px; }
+.tablero-vacio { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #9aa0a6; font-size: .85rem; }
+.barra-filtros { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: .5rem; padding: .5rem .75rem; }
+.chip-filtro { cursor: pointer; font-weight: 500; }
+.chip-filtro:hover { opacity: .85; }
+.tabla-tablero { max-height: 460px; overflow: auto; }
+.tabla-tablero thead th { position: sticky; top: 0; z-index: 1; cursor: pointer; user-select: none; }
+.tabla-tablero thead th:hover { background: #e9ecef; }
+</style>
+{% endblock %}
+
+{% block breadcrumb_items %}
+<li class="breadcrumb-item"><a href="{% url 'reports:index' %}">Reportes</a></li>
+<li class="breadcrumb-item active">{{ titulo }}</li>
+{% endblock %}
+
+{% block content %}
+{% include 'reports/_nav_reportes.html' %}
+
+<div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-2">
+    <div>
+        <h1 class="h4 mb-0">{{ titulo }}</h1>
+        {% if descripcion %}<div class="text-muted small">{{ descripcion }}</div>{% endif %}
+    </div>
+    {% if usa_periodo %}
+    <form method="get" class="d-flex flex-wrap align-items-end gap-2" id="form-periodo">
+        <div>
+            <label class="form-label small mb-0">Período</label>
+            <select name="periodo" class="form-select form-select-sm" onchange="document.getElementById('rango-personalizado').classList.toggle('d-none', this.value !== 'personalizado'); if (this.value !== 'personalizado') this.form.submit();">
+                {% for valor, etiqueta in periodo.opciones %}
+                <option value="{{ valor }}" {% if periodo.clave == valor %}selected{% endif %}>{{ etiqueta }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div id="rango-personalizado" class="d-flex gap-2 align-items-end {% if periodo.clave != 'personalizado' %}d-none{% endif %}">
+            <div><label class="form-label small mb-0">Desde</label><input type="date" name="desde" value="{{ periodo.desde|date:'Y-m-d' }}" class="form-control form-control-sm"></div>
+            <div><label class="form-label small mb-0">Hasta</label><input type="date" name="hasta" value="{{ periodo.hasta|date:'Y-m-d' }}" class="form-control form-control-sm"></div>
+            <button class="btn btn-sm btn-corporativo">Ver</button>
+        </div>
+    </form>
+    {% endif %}
+</div>
+
+<div class="barra-filtros d-flex flex-wrap align-items-center gap-2 mb-3">
+    <i class="fas fa-filter text-muted"></i>
+    {% block tablero_slicers %}{% endblock %}
+    <div id="chips-filtros" class="flex-grow-1"></div>
+    <button type="button" id="limpiar-filtros" class="btn btn-sm btn-outline-secondary d-none">
+        <i class="fas fa-eraser me-1"></i>Limpiar filtros
+    </button>
+    {% if usa_periodo %}<span class="small text-muted ms-auto">{{ periodo.desde|date:"d/m/Y" }} – {{ periodo.hasta|date:"d/m/Y" }}</span>{% endif %}
+</div>
+
+{% block tablero_kpis %}{% endblock %}
+{% block tablero_contenido %}{% endblock %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="{% static 'js/tablero_interactivo.js' %}"></script>
+{% block tablero_js %}{% endblock %}
+{% endblock %}

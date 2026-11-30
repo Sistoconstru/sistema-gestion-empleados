@@ -1,0 +1,20 @@
+{% comment %}
+Barra de acceso a todos los reportes. Va arriba en cada tablero: antes los
+accesos eran tarjetas grandes al final del dashboard que ocupaban media pantalla.
+`activo` = nombre de la ruta actual.
+{% endcomment %}
+<nav class="nav-reportes d-flex flex-wrap gap-1 mb-3" aria-label="Reportes">
+    {% url 'reports:index' as u %}<a href="{{ u }}" class="btn btn-sm {% if activo == 'index' %}btn-corporativo{% else %}btn-outline-corporativo{% endif %}"><i class="fas fa-chart-pie me-1"></i>Resumen</a>
+    {% url 'reports:planta_report' as u %}<a href="{{ u }}" class="btn btn-sm {% if activo == 'planta' %}btn-corporativo{% else %}btn-outline-corporativo{% endif %}"><i class="fas fa-users me-1"></i>Planta</a>
+    {% url 'reports:rotacion_report' as u %}<a href="{{ u }}" class="btn btn-sm {% if activo == 'rotacion' %}btn-corporativo{% else %}btn-outline-corporativo{% endif %}"><i class="fas fa-exchange-alt me-1"></i>Rotación</a>
+    {% url 'reports:documentos_report' as u %}<a href="{{ u }}" class="btn btn-sm {% if activo == 'documentos' %}btn-corporativo{% else %}btn-outline-corporativo{% endif %}"><i class="fas fa-folder-open me-1"></i>Documentos</a>
+    {% url 'reports:vacaciones_report' as u %}<a href="{{ u }}" class="btn btn-sm {% if activo == 'vacaciones' %}btn-corporativo{% else %}btn-outline-corporativo{% endif %}"><i class="fas fa-umbrella-beach me-1"></i>Vacaciones</a>
+    {% url 'reports:capacitaciones_report' as u %}<a href="{{ u }}" class="btn btn-sm {% if activo == 'capacitaciones' %}btn-corporativo{% else %}btn-outline-corporativo{% endif %}"><i class="fas fa-graduation-cap me-1"></i>Capacitaciones</a>
+    {% url 'reports:clima_report' as u %}<a href="{{ u }}" class="btn btn-sm {% if activo == 'clima' %}btn-corporativo{% else %}btn-outline-corporativo{% endif %}"><i class="fas fa-poll me-1"></i>Encuestas</a>
+    <span class="vr mx-1 d-none d-md-inline"></span>
+    <a href="{% url 'reports:novedades_report' %}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-business-time me-1"></i>Novedades</a>
+    <a href="{% url 'reports:asistencia_report' %}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-clipboard-check me-1"></i>Asistencia</a>
+    <a href="{% url 'reports:evaluations_report' %}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-chart-bar me-1"></i>Desempeño</a>
+    <a href="{% url 'employees:periodo_prueba_reporte' %}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-hourglass-half me-1"></i>Periodo de prueba</a>
+    <a href="{% url 'reports:aprendices_sena_report' %}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-user-graduate me-1"></i>Aprendices SENA</a>
+</nav>

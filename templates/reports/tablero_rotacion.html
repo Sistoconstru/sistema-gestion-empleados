@@ -1,0 +1,97 @@
+{% extends 'reports/tablero_base.html' %}
+
+{% block tablero_slicers %}
+<select id="sl-area" class="form-select form-select-sm w-auto" aria-label="Área"></select>
+<select id="sl-sede" class="form-select form-select-sm w-auto" aria-label="Sede"></select>
+{% endblock %}
+
+{% block tablero_kpis %}
+{% if datos.sin_fecha %}
+<div class="alert alert-warning py-2 small">
+    <i class="fas fa-exclamation-triangle me-1"></i>
+    <strong>{{ datos.sin_fecha }} empleados retirados o inactivos no tienen fecha de retiro registrada</strong>
+    y no aparecen en este reporte. Para que cuenten, regístrales la fecha y el motivo de retiro en su ficha.
+</div>
+{% endif %}
+<div class="row g-2 mb-3">
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">Ingresos</div><div class="k-valor text-success" id="k-ingresos">—</div><div class="k-sub">en el período</div></div></div>
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">Retiros</div><div class="k-valor text-danger" id="k-retiros">—</div><div class="k-sub">en el período</div></div></div>
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">Rotación</div><div class="k-valor" id="k-rotacion">—</div><div class="k-sub" id="k-rotacion-sub"></div></div></div>
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">Variación neta</div><div class="k-valor" id="k-neto">—</div><div class="k-sub">ingresos − retiros</div></div></div>
+</div>
+{% endblock %}
+
+{% block tablero_contenido %}
+<div class="row g-3 mb-3">
+    <div class="col-lg-8"><div class="tablero-card"><div class="card-header">Ingresos y retiros por mes <span class="ayuda">· clic en un mes para filtrar</span></div><div class="tablero-grafico alto"><canvas id="g-mes"></canvas></div></div></div>
+    <div class="col-lg-4"><div class="tablero-card"><div class="card-header">Motivos de retiro</div><div class="tablero-grafico alto"><canvas id="g-motivo"></canvas><div id="g-motivo-vacio" class="tablero-vacio d-none">Sin retiros con estos filtros</div></div></div></div>
+    <div class="col-lg-8"><div class="tablero-card"><div class="card-header">Por área</div><div class="tablero-grafico"><canvas id="g-area"></canvas></div></div></div>
+    <div class="col-lg-4"><div class="tablero-card"><div class="card-header">Antigüedad al retirarse</div><div class="tablero-grafico"><canvas id="g-antiguedad"></canvas><div id="g-antiguedad-vacio" class="tablero-vacio d-none">Sin retiros con estos filtros</div></div></div></div>
+</div>
+
+<div class="tablero-card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>Movimientos <span class="badge bg-corporativo" id="t-contador">0</span></span>
+        <div class="d-flex gap-2">
+            <input type="search" id="t-buscar" class="form-control form-control-sm" placeholder="Buscar…">
+            <button type="button" id="t-exportar" class="btn btn-sm btn-outline-success text-nowrap"><i class="fas fa-file-excel me-1"></i>Excel</button>
+        </div>
+    </div>
+    <div id="t-movimientos" class="tabla-tablero"></div>
+</div>
+{% endblock %}
+
+{% block tablero_js %}
+{{ datos|json_script:"datos-tablero" }}
+<script>
+(function () {
+    const D = JSON.parse(document.getElementById('datos-tablero').textContent);
+    const retiros = f => f.filter(x => x.tipo === 'Retiro');
+    const ingresos = f => f.filter(x => x.tipo === 'Ingreso');
+    const series = [
+        {nombre: 'Ingresos', color: '#0e5f3f', filtro: x => x.tipo === 'Ingreso'},
+        {nombre: 'Retiros', color: '#d64545', filtro: x => x.tipo === 'Retiro'},
+    ];
+    new Tablero({
+        datos: D.filas,
+        auxiliares: {planta: D.planta},
+        periodo: '{{ periodo.texto }}',
+        dimensiones: {area: 'Área', sede: 'Sede', cargo: 'Cargo', mes: 'Mes', tipo: 'Movimiento', motivo: 'Motivo', antiguedad: 'Antigüedad'},
+        etiquetas: {mes: D.etiquetas_mes},
+        chips: '#chips-filtros', limpiar: '#limpiar-filtros',
+        slicers: [{el: '#sl-area', dimension: 'area', todos: 'Todas las áreas', fuente: 'planta'},
+                  {el: '#sl-sede', dimension: 'sede', todos: 'Todas las sedes', fuente: 'planta'}],
+        kpis: [
+            {el: '#k-ingresos', calc: f => ingresos(f).length},
+            {el: '#k-retiros', calc: f => retiros(f).length},
+            {el: '#k-rotacion', formato: v => v === null ? '—' : `${Tablero.fmt(v, 1)}%`,
+             calc: (f, t) => { const planta = t.aux('planta').length; return planta ? 100 * retiros(f).length / planta : null; },
+             sub: {el: '#k-rotacion-sub', calc: (f, t) => `retiros sobre ${Tablero.fmt(t.aux('planta').length)} empleados actuales`}},
+            {el: '#k-neto', formato: v => (v > 0 ? '+' : '') + Tablero.fmt(v), calc: f => ingresos(f).length - retiros(f).length},
+        ],
+        graficos: [
+            {el: 'g-mes', tipo: 'bar', dimension: 'mes', orden: D.meses, mostrarVacios: true, series, unidad: 'personas', porcentajeEnTooltip: false},
+            {el: 'g-motivo', tipo: 'barH', dimension: 'motivo', prefiltro: x => x.tipo === 'Retiro', unidad: 'retiros'},
+            {el: 'g-area', tipo: 'bar', dimension: 'area', series, unidad: 'personas', porcentajeEnTooltip: false},
+            {el: 'g-antiguedad', tipo: 'bar', dimension: 'antiguedad', prefiltro: x => x.tipo === 'Retiro', orden: D.orden_antiguedad, unidad: 'retiros', color: '#d64545'},
+        ],
+        tablas: [{
+            el: '#t-movimientos', buscar: '#t-buscar', exportar: '#t-exportar', contador: '#t-contador',
+            titulo: 'Rotación de personal', nombreArchivo: 'rotacion', orden: 'fecha', desc: true,
+            columnas: [
+                {campo: 'fecha', titulo: 'Fecha'},
+                {campo: 'tipo', titulo: 'Movimiento', formato: v => v === 'Retiro'
+                    ? '<span class="badge bg-danger">Retiro</span>' : '<span class="badge bg-success">Ingreso</span>', valorExcel: v => v},
+                {campo: 'empleado', titulo: 'Empleado', enlace: 'url', ancho: 32},
+                {campo: 'documento', titulo: 'Documento'},
+                {campo: 'area', titulo: 'Área', ancho: 20},
+                {campo: 'cargo', titulo: 'Cargo', ancho: 28},
+                {campo: 'sede', titulo: 'Sede'},
+                {campo: 'motivo', titulo: 'Motivo de retiro', ancho: 26},
+                {campo: 'antiguedad', titulo: 'Antigüedad al retiro'},
+            ],
+        }],
+    });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,89 @@
+{% extends 'reports/tablero_base.html' %}
+
+{% block tablero_slicers %}
+<select id="sl-area" class="form-select form-select-sm w-auto" aria-label="Área"></select>
+<select id="sl-sede" class="form-select form-select-sm w-auto" aria-label="Sede"></select>
+{% endblock %}
+
+{% block tablero_kpis %}
+<div class="row g-2 mb-3">
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">Empleados</div><div class="k-valor" id="k-total">—</div><div class="k-sub">vigentes</div></div></div>
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">En periodo de prueba</div><div class="k-valor text-warning" id="k-prueba">—</div><div class="k-sub" id="k-prueba-sub"></div></div></div>
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">Antigüedad promedio</div><div class="k-valor" id="k-antiguedad">—</div><div class="k-sub">años</div></div></div>
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">Edad promedio</div><div class="k-valor" id="k-edad">—</div><div class="k-sub">años</div></div></div>
+</div>
+{% endblock %}
+
+{% block tablero_contenido %}
+<div class="row g-3 mb-3">
+    <div class="col-lg-6"><div class="tablero-card"><div class="card-header">Por área <span class="ayuda">· clic para filtrar</span></div><div class="tablero-grafico alto"><canvas id="g-area"></canvas></div></div></div>
+    <div class="col-lg-6"><div class="tablero-card"><div class="card-header">Cargos con más personas <span class="ayuda">· top 15</span></div><div class="tablero-grafico alto"><canvas id="g-cargo"></canvas></div></div></div>
+    <div class="col-md-6 col-lg-3"><div class="tablero-card"><div class="card-header">Por sede</div><div class="tablero-grafico"><canvas id="g-sede"></canvas></div></div></div>
+    <div class="col-md-6 col-lg-3"><div class="tablero-card"><div class="card-header">Por estado</div><div class="tablero-grafico"><canvas id="g-estado"></canvas></div></div></div>
+    <div class="col-md-6 col-lg-3"><div class="tablero-card"><div class="card-header">Antigüedad</div><div class="tablero-grafico"><canvas id="g-antiguedad"></canvas></div></div></div>
+    <div class="col-md-6 col-lg-3"><div class="tablero-card"><div class="card-header">Edad</div><div class="tablero-grafico"><canvas id="g-edad"></canvas></div></div></div>
+</div>
+
+<div class="tablero-card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>Empleados <span class="badge bg-corporativo" id="t-contador">0</span></span>
+        <div class="d-flex gap-2">
+            <input type="search" id="t-buscar" class="form-control form-control-sm" placeholder="Buscar nombre, cédula, cargo…">
+            <button type="button" id="t-exportar" class="btn btn-sm btn-outline-success text-nowrap"><i class="fas fa-file-excel me-1"></i>Excel</button>
+        </div>
+    </div>
+    <div id="t-empleados" class="tabla-tablero"></div>
+</div>
+{% endblock %}
+
+{% block tablero_js %}
+{{ datos|json_script:"datos-tablero" }}
+<script>
+(function () {
+    const D = JSON.parse(document.getElementById('datos-tablero').textContent);
+    const prom = (filas, campo) => {
+        const v = filas.map(f => f[campo]).filter(x => x !== null && x !== undefined);
+        return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+    };
+    new Tablero({
+        datos: D.filas,
+        dimensiones: {area: 'Área', sede: 'Sede', cargo: 'Cargo', estado: 'Estado', antiguedad: 'Antigüedad', edad_rango: 'Edad'},
+        chips: '#chips-filtros', limpiar: '#limpiar-filtros',
+        slicers: [{el: '#sl-area', dimension: 'area', todos: 'Todas las áreas'},
+                  {el: '#sl-sede', dimension: 'sede', todos: 'Todas las sedes'}],
+        kpis: [
+            {el: '#k-total', calc: f => f.length},
+            {el: '#k-prueba', calc: f => f.filter(x => x.estado === 'Periodo de prueba').length,
+             sub: {el: '#k-prueba-sub', calc: f => f.length ? `${Tablero.fmt(100 * f.filter(x => x.estado === 'Periodo de prueba').length / f.length, 1)}% del total` : ''}},
+            {el: '#k-antiguedad', calc: f => prom(f, 'antiguedad_anios'), decimales: 1},
+            {el: '#k-edad', calc: f => prom(f, 'edad'), decimales: 1},
+        ],
+        graficos: [
+            {el: 'g-area', tipo: 'barH', dimension: 'area', unidad: 'empleados',
+             detalle: f => `Antigüedad promedio: ${Tablero.fmt(prom(f, 'antiguedad_anios'), 1)} años`},
+            {el: 'g-cargo', tipo: 'barH', dimension: 'cargo', unidad: 'empleados', maximo: 15},
+            {el: 'g-sede', tipo: 'doughnut', dimension: 'sede', unidad: 'empleados'},
+            {el: 'g-estado', tipo: 'doughnut', dimension: 'estado', unidad: 'empleados'},
+            {el: 'g-antiguedad', tipo: 'bar', dimension: 'antiguedad', unidad: 'empleados', orden: D.orden_antiguedad},
+            {el: 'g-edad', tipo: 'bar', dimension: 'edad_rango', unidad: 'empleados', orden: D.orden_edad,
+             detalle: f => `Edad promedio: ${Tablero.fmt(prom(f, 'edad'), 1)} años`},
+        ],
+        tablas: [{
+            el: '#t-empleados', buscar: '#t-buscar', exportar: '#t-exportar', contador: '#t-contador',
+            titulo: 'Planta de personal', nombreArchivo: 'planta_personal', orden: 'empleado',
+            columnas: [
+                {campo: 'empleado', titulo: 'Empleado', enlace: 'url', ancho: 32},
+                {campo: 'documento', titulo: 'Documento'},
+                {campo: 'area', titulo: 'Área', ancho: 20},
+                {campo: 'cargo', titulo: 'Cargo', ancho: 28},
+                {campo: 'sede', titulo: 'Sede'},
+                {campo: 'estado', titulo: 'Estado'},
+                {campo: 'fecha_ingreso', titulo: 'Ingreso'},
+                {campo: 'antiguedad_anios', titulo: 'Antigüedad (años)', clase: 'text-end'},
+                {campo: 'edad', titulo: 'Edad', clase: 'text-end'},
+            ],
+        }],
+    });
+})();
+</script>
+{% endblock %}

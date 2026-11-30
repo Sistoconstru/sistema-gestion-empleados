@@ -1,0 +1,109 @@
+{% extends 'reports/tablero_base.html' %}
+
+{% block tablero_slicers %}
+<select id="sl-area" class="form-select form-select-sm w-auto" aria-label="Área"></select>
+<select id="sl-sede" class="form-select form-select-sm w-auto" aria-label="Sede"></select>
+{% endblock %}
+
+{% block tablero_kpis %}
+<div class="row g-2 mb-3">
+    <div class="col-6 col-md-4 col-xl-2"><div class="tablero-kpi"><div class="k-titulo">Completitud promedio</div><div class="k-valor" id="k-completitud">—</div><div class="k-sub">documentos requeridos aprobados</div></div></div>
+    <div class="col-6 col-md-4 col-xl-2"><div class="tablero-kpi"><div class="k-titulo">Empleados al 100%</div><div class="k-valor text-success" id="k-completos">—</div><div class="k-sub" id="k-completos-sub"></div></div></div>
+    <div class="col-6 col-md-4 col-xl-2"><div class="tablero-kpi"><div class="k-titulo">Faltantes</div><div class="k-valor text-danger" id="k-faltantes">—</div><div class="k-sub">requeridos sin cargar</div></div></div>
+    <div class="col-6 col-md-4 col-xl-2"><div class="tablero-kpi"><div class="k-titulo">Pendientes de aprobar</div><div class="k-valor text-warning" id="k-pendientes">—</div><div class="k-sub">cargados, sin revisar</div></div></div>
+    <div class="col-6 col-md-4 col-xl-2"><div class="tablero-kpi"><div class="k-titulo">Pendientes &gt; 6 meses</div><div class="k-valor text-danger" id="k-viejos">—</div><div class="k-sub">esperando revisión</div></div></div>
+    <div class="col-6 col-md-4 col-xl-2"><div class="tablero-kpi"><div class="k-titulo">Vencidos / por vencer</div><div class="k-valor" id="k-vencidos">—</div><div class="k-sub">próximos 30 días</div></div></div>
+</div>
+{% endblock %}
+
+{% block tablero_contenido %}
+<div class="row g-3 mb-3">
+    <div class="col-lg-6"><div class="tablero-card"><div class="card-header">Completitud promedio por área <span class="ayuda">· clic para filtrar</span></div><div class="tablero-grafico"><canvas id="g-area"></canvas></div></div></div>
+    <div class="col-lg-6"><div class="tablero-card"><div class="card-header">Documentos faltantes por tipo</div><div class="tablero-grafico"><canvas id="g-faltantes"></canvas><div id="g-faltantes-vacio" class="tablero-vacio d-none">Sin faltantes 🎉</div></div></div></div>
+    <div class="col-lg-6"><div class="tablero-card"><div class="card-header">Pendientes de aprobar por antigüedad</div><div class="tablero-grafico"><canvas id="g-antiguedad"></canvas></div></div></div>
+    <div class="col-lg-6"><div class="tablero-card"><div class="card-header">Pendientes de aprobar por tipo</div><div class="tablero-grafico"><canvas id="g-pend-tipo"></canvas></div></div></div>
+</div>
+
+<ul class="nav nav-tabs" role="tablist">
+    <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-empleados" type="button">Por empleado <span class="badge bg-corporativo" id="t-emp-contador">0</span></button></li>
+    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-pendientes" type="button">Pendientes de aprobar <span class="badge bg-warning text-dark" id="t-pend-contador">0</span></button></li>
+</ul>
+<div class="tab-content tablero-card border-top-0 rounded-top-0">
+    <div class="tab-pane fade show active" id="tab-empleados">
+        <div class="d-flex gap-2 p-2">
+            <input type="search" id="t-emp-buscar" class="form-control form-control-sm" placeholder="Buscar empleado, cargo, documento faltante…">
+            <button type="button" id="t-emp-exportar" class="btn btn-sm btn-outline-success text-nowrap"><i class="fas fa-file-excel me-1"></i>Excel</button>
+        </div>
+        <div id="t-empleados" class="tabla-tablero"></div>
+    </div>
+    <div class="tab-pane fade" id="tab-pendientes">
+        <div class="d-flex gap-2 p-2">
+            <input type="search" id="t-pend-buscar" class="form-control form-control-sm" placeholder="Buscar…">
+            <button type="button" id="t-pend-exportar" class="btn btn-sm btn-outline-success text-nowrap"><i class="fas fa-file-excel me-1"></i>Excel</button>
+        </div>
+        <div id="t-pendientes" class="tabla-tablero"></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block tablero_js %}
+{{ datos|json_script:"datos-tablero" }}
+<script>
+(function () {
+    const D = JSON.parse(document.getElementById('datos-tablero').textContent);
+    const promedio = f => f.length ? f.reduce((a, x) => a + x.completitud, 0) / f.length : 0;
+    const barra = v => {
+        const color = v >= 100 ? 'success' : (v >= 60 ? 'warning' : 'danger');
+        return `<div class="d-flex align-items-center gap-2" style="min-width:110px"><div class="progress flex-grow-1" style="height:6px"><div class="progress-bar bg-${color}" style="width:${v}%"></div></div><small>${v}%</small></div>`;
+    };
+    new Tablero({
+        datos: D.empleados,
+        auxiliares: {faltantes: D.faltantes, pendientes: D.pendientes, vencimientos: D.vencimientos},
+        dimensiones: {area: 'Área', sede: 'Sede', tipo: 'Tipo de documento', antiguedad: 'Pendiente hace'},
+        chips: '#chips-filtros', limpiar: '#limpiar-filtros',
+        slicers: [{el: '#sl-area', dimension: 'area', todos: 'Todas las áreas'},
+                  {el: '#sl-sede', dimension: 'sede', todos: 'Todas las sedes'}],
+        kpis: [
+            {el: '#k-completitud', calc: promedio, formato: v => `${Tablero.fmt(v, 0)}%`},
+            {el: '#k-completos', calc: f => f.filter(x => x.completitud >= 100).length,
+             sub: {el: '#k-completos-sub', calc: f => `de ${Tablero.fmt(f.length)} empleados`}},
+            {el: '#k-faltantes', fuente: 'faltantes', calc: f => f.length},
+            {el: '#k-pendientes', fuente: 'pendientes', calc: f => f.length},
+            {el: '#k-viejos', fuente: 'pendientes', calc: f => f.filter(x => x.dias >= 180).length},
+            {el: '#k-vencidos', fuente: 'vencimientos', calc: f => f.length},
+        ],
+        graficos: [
+            {el: 'g-area', tipo: 'bar', dimension: 'area', valor: promedio, unidad: '% promedio', decimales: 0,
+             porcentajeEnTooltip: false, detalle: f => `${f.length} empleados · ${f.filter(x => x.completitud >= 100).length} al 100%`},
+            {el: 'g-faltantes', tipo: 'barH', dimension: 'tipo', fuente: 'faltantes', unidad: 'faltantes', color: '#d64545'},
+            {el: 'g-antiguedad', tipo: 'bar', dimension: 'antiguedad', fuente: 'pendientes', orden: D.orden_pendiente, unidad: 'documentos', color: '#f5a623'},
+            {el: 'g-pend-tipo', tipo: 'barH', dimension: 'tipo', fuente: 'pendientes', unidad: 'documentos', color: '#f5a623'},
+        ],
+        tablas: [
+            {el: '#t-empleados', buscar: '#t-emp-buscar', exportar: '#t-emp-exportar', contador: '#t-emp-contador',
+             titulo: 'Documentos por empleado', nombreArchivo: 'documentos_por_empleado', orden: 'completitud',
+             columnas: [
+                 {campo: 'empleado', titulo: 'Empleado', enlace: 'url', ancho: 32},
+                 {campo: 'area', titulo: 'Área', ancho: 20},
+                 {campo: 'cargo', titulo: 'Cargo', ancho: 26},
+                 {campo: 'completitud', titulo: 'Completitud', formato: barra, valorExcel: v => `${v}%`},
+                 {campo: 'aprobados', titulo: 'Aprobados', clase: 'text-end'},
+                 {campo: 'requeridos', titulo: 'Requeridos', clase: 'text-end'},
+                 {campo: 'pendientes', titulo: 'Pend. aprobar', clase: 'text-end'},
+                 {campo: 'faltan', titulo: 'Faltan', ancho: 40},
+             ]},
+            {el: '#t-pendientes', fuente: 'pendientes', buscar: '#t-pend-buscar', exportar: '#t-pend-exportar', contador: '#t-pend-contador',
+             titulo: 'Documentos pendientes de aprobar', nombreArchivo: 'documentos_pendientes', orden: 'dias', desc: true,
+             columnas: [
+                 {campo: 'empleado', titulo: 'Empleado', ancho: 32},
+                 {campo: 'tipo', titulo: 'Documento', enlace: 'url', ancho: 26},
+                 {campo: 'area', titulo: 'Área', ancho: 20},
+                 {campo: 'cargado', titulo: 'Cargado'},
+                 {campo: 'dias', titulo: 'Días esperando', clase: 'text-end'},
+                 {campo: 'cargado_por', titulo: 'Cargado por', ancho: 24},
+             ]},
+        ],
+    });
+})();
+</script>
+{% endblock %}

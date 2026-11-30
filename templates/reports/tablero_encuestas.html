@@ -1,0 +1,88 @@
+{% extends 'reports/tablero_base.html' %}
+
+{% block tablero_slicers %}
+<select id="sl-encuesta" class="form-select form-select-sm w-auto" aria-label="Encuesta"></select>
+<select id="sl-area" class="form-select form-select-sm w-auto" aria-label="Área"></select>
+{% endblock %}
+
+{% block tablero_kpis %}
+<div class="alert alert-light border py-2 small">
+    <i class="fas fa-info-circle me-1"></i>
+    Muestra la participación de quienes tienen la encuesta asignada o la abrieron. El promedio de satisfacción
+    requiere encuestas con preguntas de escala; los resultados de cada encuesta están en <a href="{% url 'surveys:encuesta_admin_list' %}">Encuestas</a>.
+</div>
+<div class="row g-2 mb-3">
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">Encuestas</div><div class="k-valor" id="k-encuestas">—</div><div class="k-sub">abiertas en el período</div></div></div>
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">Asignaciones</div><div class="k-valor" id="k-total">—</div><div class="k-sub">personas × encuesta</div></div></div>
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">Completadas</div><div class="k-valor text-success" id="k-completadas">—</div><div class="k-sub" id="k-pendientes-sub"></div></div></div>
+    <div class="col-6 col-md-3"><div class="tablero-kpi"><div class="k-titulo">Tasa de respuesta</div><div class="k-valor" id="k-tasa">—</div><div class="k-sub">completadas / asignadas</div></div></div>
+</div>
+{% endblock %}
+
+{% block tablero_contenido %}
+<div class="row g-3 mb-3">
+    <div class="col-lg-7"><div class="tablero-card"><div class="card-header">Por encuesta <span class="ayuda">· clic para filtrar</span></div><div class="tablero-grafico alto"><canvas id="g-encuesta"></canvas></div></div></div>
+    <div class="col-lg-5"><div class="tablero-card"><div class="card-header">Estado</div><div class="tablero-grafico alto"><canvas id="g-estado"></canvas></div></div></div>
+    <div class="col-12"><div class="tablero-card"><div class="card-header">Por área</div><div class="tablero-grafico"><canvas id="g-area"></canvas></div></div></div>
+</div>
+
+<div class="tablero-card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>Participación <span class="badge bg-corporativo" id="t-contador">0</span></span>
+        <div class="d-flex gap-2">
+            <input type="search" id="t-buscar" class="form-control form-control-sm" placeholder="Buscar…">
+            <button type="button" id="t-exportar" class="btn btn-sm btn-outline-success text-nowrap"><i class="fas fa-file-excel me-1"></i>Excel</button>
+        </div>
+    </div>
+    <div id="t-participacion" class="tabla-tablero"></div>
+</div>
+{% endblock %}
+
+{% block tablero_js %}
+{{ datos|json_script:"datos-tablero" }}
+<script>
+(function () {
+    const D = JSON.parse(document.getElementById('datos-tablero').textContent);
+    const completadas = f => f.filter(x => x.estado === 'Completada').length;
+    const tasa = f => f.length ? 100 * completadas(f) / f.length : null;
+    const series = [
+        {nombre: 'Completadas', color: '#0e5f3f', filtro: x => x.estado === 'Completada'},
+        {nombre: 'Pendientes', color: '#f5a623', filtro: x => x.estado === 'Pendiente'},
+    ];
+    new Tablero({
+        datos: D.filas,
+        periodo: '{{ periodo.texto }}',
+        dimensiones: {encuesta: 'Encuesta', area: 'Área', sede: 'Sede', estado: 'Estado'},
+        chips: '#chips-filtros', limpiar: '#limpiar-filtros',
+        slicers: [{el: '#sl-encuesta', dimension: 'encuesta', todos: 'Todas las encuestas'},
+                  {el: '#sl-area', dimension: 'area', todos: 'Todas las áreas'}],
+        kpis: [
+            {el: '#k-encuestas', calc: f => new Set(f.map(x => x.encuesta)).size},
+            {el: '#k-total', calc: f => f.length},
+            {el: '#k-completadas', calc: completadas,
+             sub: {el: '#k-pendientes-sub', calc: f => `${Tablero.fmt(f.length - completadas(f))} pendientes`}},
+            {el: '#k-tasa', calc: tasa, formato: v => v === null ? '—' : `${Tablero.fmt(v, 0)}%`},
+        ],
+        graficos: [
+            {el: 'g-encuesta', tipo: 'barH', dimension: 'encuesta', series, apilado: true, unidad: 'personas',
+             porcentajeEnTooltip: false, detalle: f => `Tasa de respuesta: ${Tablero.fmt(tasa(f), 0)}%`},
+            {el: 'g-estado', tipo: 'doughnut', dimension: 'estado', unidad: 'personas'},
+            {el: 'g-area', tipo: 'bar', dimension: 'area', series, apilado: true, unidad: 'personas',
+             porcentajeEnTooltip: false, detalle: f => `Tasa de respuesta: ${Tablero.fmt(tasa(f), 0)}%`},
+        ],
+        tablas: [{
+            el: '#t-participacion', buscar: '#t-buscar', exportar: '#t-exportar', contador: '#t-contador',
+            titulo: 'Participación en encuestas', nombreArchivo: 'encuestas_participacion', orden: 'estado', desc: true,
+            columnas: [
+                {campo: 'encuesta', titulo: 'Encuesta', ancho: 34},
+                {campo: 'empleado', titulo: 'Empleado', enlace: 'url', ancho: 32},
+                {campo: 'area', titulo: 'Área', ancho: 20},
+                {campo: 'estado', titulo: 'Estado', formato: v => v === 'Completada'
+                    ? '<span class="badge bg-success">Completada</span>' : '<span class="badge bg-warning text-dark">Pendiente</span>', valorExcel: v => v},
+                {campo: 'completada_el', titulo: 'Completada el'},
+            ],
+        }],
+    });
+})();
+</script>
+{% endblock %}

@@ -22,6 +22,14 @@ urlpatterns = [
     path('asistencia/', views.AsistenciaReportView.as_view(), name='asistencia_report'),
     path('asistencia/ausencias/excel/', views.AsistenciaAusenciasExcelView.as_view(), name='asistencia_ausencias_excel'),
 
+    # Tableros interactivos
+    path('planta/', views.PlantaReportView.as_view(), name='planta_report'),
+    path('rotacion/', views.RotacionReportView.as_view(), name='rotacion_report'),
+    path('documentos/', views.DocumentosReportView.as_view(), name='documentos_report'),
+    path('vacaciones/', views.VacacionesReportView.as_view(), name='vacaciones_report'),
+    path('capacitaciones/', views.CapacitacionesReportView.as_view(), name='capacitaciones_report'),
+    path('encuestas/', views.ClimaReportView.as_view(), name='clima_report'),
+
     # Novedades de nómina (RRHH y jefes — la vista detecta el scope)
     path('novedades/', views.NovedadesReportView.as_view(), name='novedades_report'),
     path('novedades/accion/', views.NovedadesAccionView.as_view(), name='novedades_accion'),
