@@ -19,7 +19,11 @@ class CalcularVacacionesTests(TestCase):
             'dias': 6, 'fin': '2026-12-19',
             'fin_texto': 'sábado 19 de diciembre de 2026',
             'regreso_texto': 'lunes 21 de diciembre de 2026',
+            'regresa_sabado': False,
         })
+
+    def test_avisa_si_regresa_un_sabado(self):
+        self.assertTrue(self.calcular(inicio='2026-12-14', dias=5).json()['regresa_sabado'])
 
     def test_salta_domingos_y_festivos(self):
         # 21-24, 26 (25 festivo), 28: seis hábiles.

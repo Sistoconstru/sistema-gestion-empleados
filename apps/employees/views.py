@@ -6271,11 +6271,13 @@ def vacacion_calcular_fechas(request):
     elif not 0 <= (fin - inicio).days <= 120:
         return error('Revisa la fecha final.')
 
+    regreso = proximo_dia_habil(fin)
     return JsonResponse({
         'dias': clasificar_rango(inicio, fin)['habiles'],
         'fin': fin.isoformat(),
         'fin_texto': texto(fin),
-        'regreso_texto': texto(proximo_dia_habil(fin)),
+        'regreso_texto': texto(regreso),
+        'regresa_sabado': regreso.weekday() == 5,
     })
 
 

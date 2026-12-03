@@ -104,6 +104,19 @@
         obsAutomatica = texto;
     }
 
+    function sugerirUnDiaMas(actuales) {
+        const aviso = document.createElement('div');
+        aviso.className = 'mt-2';
+        aviso.textContent = 'El regreso cae en sábado. Se sugiere agregar un día más para terminar de disfrutar la semana. ';
+        const boton = document.createElement('button');
+        boton.type = 'button';
+        boton.className = 'btn btn-sm btn-outline-success ms-1';
+        boton.textContent = 'Agregar 1 día';
+        boton.addEventListener('click', () => { dias.value = actuales + 1; calcular('dias'); });
+        aviso.append(boton);
+        caja.append(aviso);
+    }
+
     async function calcular(campo) {
         const miTurno = ++turno;
         const q = new URLSearchParams({inicio: inicio.value, [campo]: campo === 'dias' ? dias.value : fin.value});
@@ -126,6 +139,7 @@
         const regreso = 'Debe presentarse a laborar el ' + d.regreso_texto + '.';
         observar(regreso);
         mostrar('Vacaciones hasta el ' + d.fin_texto + '. ' + regreso, 'alert-success');
+        if (d.regresa_sabado) sugerirUnDiaMas(d.dias);
     }
 
     document.getElementById('btn-calcular').addEventListener('click', () => calcular('dias'));
