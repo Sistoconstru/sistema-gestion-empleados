@@ -49,13 +49,23 @@
                     {% if form.fecha_inicio.errors %}<div class="text-danger small">{{ form.fecha_inicio.errors.0 }}</div>{% endif %}
                 </div>
                 <div class="col-md-4">
+                    <label class="form-label" for="dias-disfrutar">Días a disfrutar</label>
+                    <div class="input-group">
+                        <input type="number" id="dias-disfrutar" class="form-control" min="1" max="60" inputmode="numeric" placeholder="Ej: 6">
+                        <button type="button" id="btn-calcular" class="btn btn-corporativo">
+                            <i class="fas fa-calculator me-1"></i>Calcular
+                        </button>
+                    </div>
+                </div>
+                <div class="col-md-4">
                     <label class="form-label">Fecha fin *</label>
                     {{ form.fecha_fin }}
                     {% if form.fecha_fin.errors %}<div class="text-danger small">{{ form.fecha_fin.errors.0 }}</div>{% endif %}
                 </div>
-                <div class="col-md-4 d-flex align-items-end">
+                <div class="col-12">
+                    <div id="resultado-calculo" class="alert py-2 mb-2 d-none" role="status"></div>
                     <small class="text-muted">
-                        Odoo calcula los días hábiles y valida el saldo automáticamente. SIGHU solo registra y envía.
+                        Los días a disfrutar son hábiles: no cuentan domingos ni festivos. Odoo valida el saldo al enviar.
                     </small>
                 </div>
                 <div class="col-12">
@@ -73,4 +83,59 @@
     </div>
 
 </div>
+
+<script>
+(function () {
+    const inicio = document.getElementById('id_fecha_inicio');
+    const fin = document.getElementById('id_fecha_fin');
+    const dias = document.getElementById('dias-disfrutar');
+    const obs = document.getElementById('id_observaciones');
+    const caja = document.getElementById('resultado-calculo');
+    let obsAutomatica = '';
+    let turno = 0;
+
+    function mostrar(texto, clase) {
+        caja.textContent = texto;
+        caja.className = 'alert py-2 mb-2 ' + (texto ? clase : 'd-none');
+    }
+    // La observación automática se reemplaza, pero nunca lo que escribió el jefe.
+    function observar(texto) {
+        if (!obs.value.trim() || obs.value === obsAutomatica) obs.value = texto;
+        obsAutomatica = texto;
+    }
+
+    async function calcular(campo) {
+        const miTurno = ++turno;
+        const q = new URLSearchParams({inicio: inicio.value, [campo]: campo === 'dias' ? dias.value : fin.value});
+        let r, d;
+        try {
+            r = await fetch('{% url "employees:vacacion_calcular_fechas" %}?' + q);
+            d = await r.json();
+        } catch (e) {
+            d = {error: 'No se pudo calcular. Escribe la fecha final a mano.'};
+        }
+        if (miTurno !== turno) return;  // ya hay un cálculo más nuevo
+        if (d.error) {
+            if (campo === 'dias') fin.value = '';
+            observar('');
+            mostrar(d.error, 'alert-warning');
+            return;
+        }
+        fin.value = d.fin;
+        dias.value = d.dias;
+        const regreso = 'Debe presentarse a laborar el ' + d.regreso_texto + '.';
+        observar(regreso);
+        mostrar('Vacaciones hasta el ' + d.fin_texto + '. ' + regreso, 'alert-success');
+    }
+
+    document.getElementById('btn-calcular').addEventListener('click', () => calcular('dias'));
+    dias.addEventListener('change', () => { if (inicio.value && dias.value) calcular('dias'); });
+    dias.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); calcular('dias'); } });
+    inicio.addEventListener('change', () => {
+        if (!inicio.value) return;
+        if (dias.value) calcular('dias'); else if (fin.value) calcular('fin');
+    });
+    fin.addEventListener('change', () => { if (inicio.value && fin.value) calcular('fin'); });
+})();
+</script>
 {% endblock %}

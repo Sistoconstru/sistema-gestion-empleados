@@ -76,6 +76,16 @@ def clasificar_rango(inicio: date, fin: date) -> dict:
     }
 
 
+def sumar_dias_habiles(inicio: date, dias: int) -> date:
+    """Último día de un período de `dias` hábiles que empieza en `inicio`."""
+    fin = inicio
+    contados = int(es_habil(inicio))
+    while contados < dias:
+        fin += timedelta(days=1)
+        contados += es_habil(fin)
+    return fin
+
+
 def proximo_dia_habil(d: date) -> date:
     """Retorna el primer día hábil estrictamente posterior a `d`.
 

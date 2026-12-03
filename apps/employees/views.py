@@ -6234,6 +6234,52 @@ def _solicitud_vigente_de(empleado):
 
 
 @login_required
+def vacacion_calcular_fechas(request):
+    """Fecha de fin y de regreso, para el formulario de solicitud (JSON).
+
+    Recibe `inicio` y, o bien `dias` (hábiles a disfrutar), o bien `fin`.
+    """
+    from datetime import date
+    from django.http import JsonResponse
+    from django.utils.formats import date_format
+    from apps.employees.utils.dias_habiles import (
+        clasificar_rango, es_habil, proximo_dia_habil, sumar_dias_habiles,
+    )
+
+    def texto(d):
+        return date_format(d, r'l j \d\e F \d\e Y').lower()
+
+    def error(mensaje):
+        return JsonResponse({'error': mensaje}, status=400)
+
+    try:
+        inicio = date.fromisoformat(request.GET.get('inicio', ''))
+        if request.GET.get('dias'):
+            dias = int(request.GET['dias'])
+            fin = None
+        else:
+            fin = date.fromisoformat(request.GET.get('fin', ''))
+    except ValueError:
+        return error('Escribe la fecha de inicio y la cantidad de días.')
+
+    if not es_habil(inicio):
+        return error(f'El {texto(inicio)} no es día hábil. Elige otra fecha de inicio.')
+    if fin is None:
+        if not 1 <= dias <= 60:
+            return error('La cantidad de días debe estar entre 1 y 60.')
+        fin = sumar_dias_habiles(inicio, dias)
+    elif not 0 <= (fin - inicio).days <= 120:
+        return error('Revisa la fecha final.')
+
+    return JsonResponse({
+        'dias': clasificar_rango(inicio, fin)['habiles'],
+        'fin': fin.isoformat(),
+        'fin_texto': texto(fin),
+        'regreso_texto': texto(proximo_dia_habil(fin)),
+    })
+
+
+@login_required
 def vacacion_nueva(request, empleado_id):
     """Form para crear y enviar una vacación de un empleado del equipo."""
     empleado = get_object_or_404(Empleado, id=empleado_id)
