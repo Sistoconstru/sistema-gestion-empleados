@@ -46,7 +46,7 @@ def en_segundo_plano(funcion, *args):
         try:
             funcion(*args)
         except Exception:
-            logger.exception(f'Fallo enviando avisos de encuesta ({funcion.__name__})')
+            logger.exception(f'Fallo en segundo plano ({funcion.__name__})')
         finally:
             close_old_connections()
 

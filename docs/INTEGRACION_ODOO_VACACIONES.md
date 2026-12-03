@@ -239,10 +239,14 @@ vez por mes**, la primera vez que abre "Mis vacaciones" después del corte.
 
 ### Carta de vacaciones
 
-La carta (RRHH y empleado) consulta el saldo a Odoo **cada vez que se descarga**,
-sin pasar por el cache mensual. La nota "le quedan X días" es ese saldo menos las
-vacaciones aprobadas que empiezan después de `fecha_corte`; las anteriores ya las
-descontó Odoo. Si Odoo no responde se usa el último saldo guardado.
+La carta es una constancia de la época del disfrute: dice lo mismo sin importar
+cuándo se descargue. Cuando Odoo avisa la aprobación, SIGHU consulta el saldo y
+guarda en la solicitud los días restantes (`carta_saldo_restante`) y su fecha de
+corte (`carta_saldo_corte`): la de aprobación, sin pasar del día anterior al inicio.
+
+Solo se recalcula si Odoo cambia la solicitud o la compensación en dinero del
+mismo período. En las aprobadas antes de dic 2026, o ya iniciadas al aprobarse,
+se estima una única vez a partir del saldo conocido más cercano (15 días por año).
 
 ### Comportamiento en fallos
 

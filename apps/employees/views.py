@@ -6183,7 +6183,7 @@ def descargar_carta_vacaciones_rrhh(request, pk):
 
     pdf_bytes = generar_carta_vacaciones(solicitud)
     emp = solicitud.empleado
-    if emp.saldo_vacaciones_dias is None or emp.saldo_vacaciones_fecha_corte is None:
+    if solicitud.carta_saldo_restante is None:
         # Se ve al volver al panel: la descarga no recarga la página.
         messages.warning(
             request,

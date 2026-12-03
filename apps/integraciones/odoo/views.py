@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.employees.models import Empleado
+from apps.employees.vacaciones_carta import solicitud_cambio_en_odoo
 
 from .auth import OdooServiceTokenAuthentication
 from .serializers import OdooEmpleadoSerializer
@@ -217,6 +218,7 @@ class OdooVacacionEstadoView(APIView):
         # Guardar el payload completo para auditoría (sobreescribe el push inicial)
         solicitud.respuesta_odoo = data
         solicitud.save(update_fields=['estado_local', 'motivo_rechazo', 'respuesta_odoo', 'fecha_actualizacion'])
+        solicitud_cambio_en_odoo(solicitud)
 
         # Notificar al empleado. La idempotencia del callback (chequeo de estado
         # igual arriba) garantiza que solo se dispara una vez por transición.
@@ -449,6 +451,7 @@ class OdooVacacionImportarView(APIView):
 
             solicitud = SolicitudVacacion.objects.create(**campos_base)
             _actualizar_saldo_empleado(empleado, data)
+            solicitud_cambio_en_odoo(solicitud)
             _notificar_empleado_vacacion(solicitud, motivo=motivo)
             respuesta = {
                 'status': 'creado',
@@ -518,6 +521,7 @@ class OdooVacacionImportarView(APIView):
         campos_a_guardar.add('fecha_actualizacion')
         solicitud.save(update_fields=list(campos_a_guardar))
         _actualizar_saldo_empleado(solicitud.empleado, data)
+        solicitud_cambio_en_odoo(solicitud)
         # Notificar solo si cambió el estado (una corrección de fechas en el
         # mismo estado no requiere reenviar la notificación al empleado).
         if estado_cambio:

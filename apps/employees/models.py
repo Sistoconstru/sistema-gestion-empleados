@@ -619,6 +619,16 @@ class SolicitudVacacion(BaseModel):
         null=True, blank=True, related_name='cartas_vacaciones_descargadas',
         help_text="Usuario RRHH que hizo la última descarga.",
     )
+    # Saldo impreso en la carta. Se guarda para que la carta diga siempre lo
+    # mismo sin importar cuándo se descargue (ver vacaciones_carta.py).
+    carta_saldo_restante = models.DecimalField(
+        max_digits=6, decimal_places=2, null=True, blank=True,
+        help_text="Días que le quedaban al empleado según la carta. Se calcula una sola vez.",
+    )
+    carta_saldo_corte = models.DateField(
+        null=True, blank=True,
+        help_text="Fecha a la que corresponde carta_saldo_restante.",
+    )
 
     class Meta:
         db_table = 'solicitudes_vacacion'

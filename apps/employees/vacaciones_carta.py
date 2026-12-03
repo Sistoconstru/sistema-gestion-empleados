@@ -6,8 +6,11 @@ empleado descarga habiendo aceptado un checkbox de consentimiento.
 """
 
 import io
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
+
+from django.db import transaction
+from django.utils import timezone
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
@@ -30,6 +33,9 @@ from .utils.dias_habiles import clasificar_rango, proximo_dia_habil
 # mismo período que la solicitud de tiempo (para combinarlas en una sola carta).
 DIAS_CERCANIA_COMPENSACION = 15
 
+# Días hábiles de vacaciones que se acumulan por año trabajado.
+DIAS_POR_ANIO = Decimal(15)
+
 
 MESES_ES = [
     '', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
@@ -51,49 +57,131 @@ def _fecha_larga_may(d):
     return f'{d.day:02d} DE {MESES_ES[d.month].upper()} DE {d.year}'
 
 
-def _actualizar_saldo_desde_odoo(empleado):
-    """Trae el saldo vigente de Odoo antes de imprimir la carta.
-
-    Sin esto la carta dependía de que el empleado hubiera abierto alguna vez
-    "Mis vacaciones" (el único otro sitio que consulta el saldo): si no, salía
-    sin la nota. Si Odoo no responde, se usa el último saldo guardado.
-    """
-    from apps.integraciones.odoo.services import obtener_saldo_vacaciones_odoo
-
-    if obtener_saldo_vacaciones_odoo(empleado).get('ok'):
-        empleado.refresh_from_db(fields=[
-            'saldo_vacaciones_dias',
-            'saldo_vacaciones_fecha_corte',
-            'saldo_vacaciones_actualizado',
-        ])
+def fecha_aprobacion(solicitud):
+    """Día en que RRHH aprobó, según Odoo; si no vino, el de registro en SIGHU."""
+    respuesta = solicitud.respuesta_odoo
+    texto = str((respuesta.get('fecha_estado') if isinstance(respuesta, dict) else '') or '')
+    try:
+        if len(texto) == 10:
+            return date.fromisoformat(texto)
+        momento = datetime.fromisoformat(texto.replace('Z', '+00:00'))
+    except ValueError:
+        momento = solicitud.fecha_creacion
+    if timezone.is_naive(momento):
+        momento = momento.replace(tzinfo=dt_timezone.utc)  # Odoo guarda en UTC
+    return timezone.localtime(momento).date()
 
 
-def _saldo_restante_al_dia(empleado):
-    """Saldo de vacaciones que le queda al empleado, o None si no se conoce.
+def _inicio(solicitud):
+    """Primer día de disfrute; una compensación en dinero cuenta al aprobarse."""
+    if solicitud.tipo == 'tiempo' and solicitud.fecha_inicio:
+        return solicitud.fecha_inicio
+    return fecha_aprobacion(solicitud)
 
-    Es el saldo de Odoo menos las solicitudes aprobadas que empiezan DESPUÉS
-    del corte de ese saldo. Las anteriores ya las descontó Odoo, incluida la de
-    la propia carta: restarla siempre le quitaba esos días dos veces.
 
-    Odoo lleva el saldo en días hábiles, así que los festivos no consumen.
+def _dias_de_saldo(solicitud):
+    """Días que consume del saldo: los festivos y domingos no cuentan."""
+    if solicitud.tipo == 'tiempo':
+        if not (solicitud.fecha_inicio and solicitud.fecha_fin):
+            return 0
+        return clasificar_rango(solicitud.fecha_inicio, solicitud.fecha_fin)['habiles']
+    return solicitud.dias_compensados or 0
+
+
+def _corte_de_la_carta(solicitud):
+    """Fecha de aprobación, sin pasar del día anterior al disfrute."""
+    aprobada = fecha_aprobacion(solicitud)
+    if solicitud.tipo == 'tiempo' and solicitud.fecha_inicio:
+        return min(aprobada, solicitud.fecha_inicio - timedelta(days=1))
+    return aprobada
+
+
+def _calcular_saldo_restante(solicitud, corte):
+    """Días que le quedaban al empleado, contando ya esta solicitud, en `corte`.
+
+    Parte del saldo de Odoo que tenga SIGHU, que puede ser de otra fecha, y lo
+    lleva al corte: quita lo acumulado entre las dos fechas, devuelve lo que
+    Odoo descontó por vacaciones posteriores a estas y resta lo de estas (y
+    las anteriores) que aún no haya descontado. Odoo descuenta el día en que
+    empieza el disfrute, no al aprobar.
     """
     from .models import SolicitudVacacion
 
-    fecha_corte = empleado.saldo_vacaciones_fecha_corte
-    if empleado.saldo_vacaciones_dias is None or fecha_corte is None:
+    empleado = solicitud.empleado
+    fecha_saldo = empleado.saldo_vacaciones_fecha_corte
+    if empleado.saldo_vacaciones_dias is None or fecha_saldo is None:
         return None
 
-    restante = Decimal(empleado.saldo_vacaciones_dias)
+    restante = empleado.saldo_vacaciones_dias - DIAS_POR_ANIO * (fecha_saldo - corte).days / 365
+    compensacion = buscar_compensacion_del_periodo(solicitud)
+    incluidas = {solicitud.pk, compensacion.pk if compensacion else None}
     for s in SolicitudVacacion.objects.filter(empleado=empleado, estado_local='aprobada_rrhh'):
-        if s.tipo == 'tiempo' and s.fecha_inicio and s.fecha_fin:
-            if s.fecha_inicio > fecha_corte:
-                restante -= clasificar_rango(s.fecha_inicio, s.fecha_fin)['habiles']
-        elif s.tipo == 'pago_dinero' and s.fecha_lote_nomina:
-            if s.fecha_lote_nomina > fecha_corte:
-                restante -= s.dias_compensados or 0
+        en_la_carta = s.pk in incluidas or _inicio(s) <= _inicio(solicitud)
+        ya_descontada = max(_inicio(s), fecha_aprobacion(s)) <= fecha_saldo
+        if en_la_carta and not ya_descontada:
+            restante -= _dias_de_saldo(s)
+        elif ya_descontada and not en_la_carta:
+            restante += _dias_de_saldo(s)
 
     # No mostramos saldos negativos en la carta: Odoo maneja las reglas duras.
-    return max(restante, Decimal(0))
+    return max(restante, Decimal(0)).quantize(Decimal('0.01'))
+
+
+def fijar_saldo_carta(solicitud):
+    """Calcula el saldo de la carta y lo guarda; si ya estaba, no lo toca.
+
+    Solo consulta a Odoo (que únicamente da el saldo de hoy) si eso acerca más
+    a la época de la carta que el último saldo guardado.
+    """
+    from apps.integraciones.odoo.services import obtener_saldo_vacaciones_odoo
+    from .models import SolicitudVacacion
+
+    if solicitud.carta_saldo_restante is not None:
+        return
+
+    empleado = solicitud.empleado
+    corte = _corte_de_la_carta(solicitud)
+    guardado = empleado.saldo_vacaciones_fecha_corte
+    if (empleado.saldo_vacaciones_dias is None or guardado is None
+            or abs(guardado - corte) > abs(timezone.localdate() - corte)):
+        if obtener_saldo_vacaciones_odoo(empleado).get('ok'):
+            empleado.refresh_from_db(fields=['saldo_vacaciones_dias', 'saldo_vacaciones_fecha_corte'])
+
+    restante = _calcular_saldo_restante(solicitud, corte)
+    if restante is not None:
+        SolicitudVacacion.objects.filter(pk=solicitud.pk, carta_saldo_restante__isnull=True).update(
+            carta_saldo_restante=restante, carta_saldo_corte=corte)
+        solicitud.refresh_from_db(fields=['carta_saldo_restante', 'carta_saldo_corte'])
+
+
+def solicitud_cambio_en_odoo(solicitud):
+    """Odoo aprobó, canceló o corrigió la solicitud: su carta se fija de nuevo.
+
+    Una compensación en dinero se imprime en la carta de las vacaciones del
+    mismo período, así que esa también.
+    """
+    from apps.surveys.avisos import en_segundo_plano
+    from .models import SolicitudVacacion
+
+    afectadas = [solicitud]
+    if solicitud.tipo == 'pago_dinero' and solicitud.fecha_lote_nomina:
+        margen = timedelta(days=DIAS_CERCANIA_COMPENSACION)
+        afectadas += SolicitudVacacion.objects.filter(
+            empleado=solicitud.empleado, tipo='tiempo', estado_local='aprobada_rrhh',
+            fecha_inicio__lte=solicitud.fecha_lote_nomina + margen,
+            fecha_fin__gte=solicitud.fecha_lote_nomina - margen,
+        )
+    ids = [s.pk for s in afectadas]
+    SolicitudVacacion.objects.filter(pk__in=ids).update(carta_saldo_restante=None, carta_saldo_corte=None)
+    # En segundo plano: consulta a Odoo, que está esperando nuestra respuesta.
+    transaction.on_commit(lambda: en_segundo_plano(_fijar_saldos, ids))
+
+
+def _fijar_saldos(ids):
+    from .models import SolicitudVacacion
+
+    for s in SolicitudVacacion.objects.filter(pk__in=ids, estado_local='aprobada_rrhh').select_related('empleado'):
+        fijar_saldo_carta(s)
 
 
 def buscar_compensacion_del_periodo(solicitud):
@@ -173,7 +261,6 @@ def generar_carta_vacaciones(solicitud):
     línea adicional.
     """
     empleado = solicitud.empleado
-    hoy = date.today()
     ciudad = (empleado.sede.nombre if empleado.sede else 'Caldas').strip()
 
     # Desglose
@@ -217,7 +304,7 @@ def generar_carta_vacaciones(solicitud):
     story = []
 
     # Encabezado: ciudad + fecha
-    story.append(Paragraph(f'{ciudad}, {_fecha_larga(hoy)}', st['meta']))
+    story.append(Paragraph(f'{ciudad}, {_fecha_larga(fecha_aprobacion(solicitud))}', st['meta']))
     story.append(Spacer(1, 0.8 * cm))
 
     # Destinatario
@@ -277,13 +364,14 @@ def generar_carta_vacaciones(solicitud):
     story.append(Paragraph(f'<b>Total: {int(total_dias)} días</b>', st['total']))
 
     # Nota del saldo restante
-    _actualizar_saldo_desde_odoo(empleado)
-    restante = _saldo_restante_al_dia(empleado)
-    if restante is not None:
-        saldo_txt = f'{restante:.1f}'.rstrip('0').rstrip('.')
+    fijar_saldo_carta(solicitud)
+    if solicitud.carta_saldo_restante is not None:
+        saldo_txt = f'{solicitud.carta_saldo_restante:.1f}'.rstrip('0').rstrip('.')
         story.append(Paragraph(
-            f'<b>NOTA:</b> Recuerde que le quedan <b>{saldo_txt} días</b> '
-            f'hábiles por pagar y disfrutar.',
+            f'<b>NOTA:</b> Recuerde que al corte del '
+            f'{_fecha_larga(solicitud.carta_saldo_corte)} le quedan '
+            f'<b>{saldo_txt} días</b> hábiles por pagar y disfrutar. '
+            f'Este valor es estimado y puede variar.',
             st['nota'],
         ))
 
@@ -320,7 +408,7 @@ def generar_carta_vacaciones(solicitud):
     story.append(Spacer(1, 1.2 * cm))
     pie_texto = (
         f'<font size=8 color="#6c757d"><i>Documento generado por SIGHU '
-        f'el {hoy.strftime("%d/%m/%Y")} como constancia de la solicitud '
+        f'como constancia de la solicitud '
         f'{solicitud.pk}. El empleado declaró estar al tanto de sus '
         f'vacaciones aprobadas al descargar este documento.</i></font>'
     )
