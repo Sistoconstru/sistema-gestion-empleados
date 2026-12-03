@@ -237,6 +237,13 @@ Al llegar el 1° de agosto:
 Este esquema significa que **cada empleado consulta a Odoo como máximo una
 vez por mes**, la primera vez que abre "Mis vacaciones" después del corte.
 
+### Carta de vacaciones
+
+La carta (RRHH y empleado) consulta el saldo a Odoo **cada vez que se descarga**,
+sin pasar por el cache mensual. La nota "le quedan X días" es ese saldo menos las
+vacaciones aprobadas que empiezan después de `fecha_corte`; las anteriores ya las
+descontó Odoo. Si Odoo no responde se usa el último saldo guardado.
+
 ### Comportamiento en fallos
 
 - Si Odoo responde OK: actualiza `saldo_vacaciones_dias`, `saldo_vacaciones_fecha_corte`

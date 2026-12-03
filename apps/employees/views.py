@@ -6183,6 +6183,13 @@ def descargar_carta_vacaciones_rrhh(request, pk):
 
     pdf_bytes = generar_carta_vacaciones(solicitud)
     emp = solicitud.empleado
+    if emp.saldo_vacaciones_dias is None or emp.saldo_vacaciones_fecha_corte is None:
+        # Se ve al volver al panel: la descarga no recarga la página.
+        messages.warning(
+            request,
+            f'La carta de {emp.nombre_completo} salió sin la nota de días disponibles: '
+            'Odoo no entregó su saldo. Vuelve a descargarla más tarde o revisa el empleado en Odoo.'
+        )
     filename = (
         f'carta_vacaciones_{emp.numero_documento}_'
         f'{solicitud.fecha_inicio.strftime("%Y%m%d") if solicitud.fecha_inicio else solicitud.pk}.pdf'

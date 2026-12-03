@@ -51,60 +51,49 @@ def _fecha_larga_may(d):
     return f'{d.day:02d} DE {MESES_ES[d.month].upper()} DE {d.year}'
 
 
-def _saldo_restante_al_dia(empleado, solicitud, dias_habiles_actual, dias_dinero_actual, compensacion_pareada):
-    """Calcula el saldo de vacaciones que le queda al empleado tras aprobar
-    esta solicitud (y su compensación pareada, si aplica).
+def _actualizar_saldo_desde_odoo(empleado):
+    """Trae el saldo vigente de Odoo antes de imprimir la carta.
 
-    Odoo lleva el saldo en DÍAS HÁBILES, así que solo se descuentan hábiles
-    y días en dinero — los festivos dentro del rango de la solicitud no
-    consumen saldo.
+    Sin esto la carta dependía de que el empleado hubiera abierto alguna vez
+    "Mis vacaciones" (el único otro sitio que consulta el saldo): si no, salía
+    sin la nota. Si Odoo no responde, se usa el último saldo guardado.
+    """
+    from apps.integraciones.odoo.services import obtener_saldo_vacaciones_odoo
 
-    Cálculo:
-        saldo_restante = saldo_al_corte
-                         - habiles/dinero de la solicitud actual (+ compensación pareada)
-                         - habiles/dinero de OTRAS solicitudes aprobadas después del corte
+    if obtener_saldo_vacaciones_odoo(empleado).get('ok'):
+        empleado.refresh_from_db(fields=[
+            'saldo_vacaciones_dias',
+            'saldo_vacaciones_fecha_corte',
+            'saldo_vacaciones_actualizado',
+        ])
 
-    Retorna Decimal o None si no hay saldo/corte guardado.
+
+def _saldo_restante_al_dia(empleado):
+    """Saldo de vacaciones que le queda al empleado, o None si no se conoce.
+
+    Es el saldo de Odoo menos las solicitudes aprobadas que empiezan DESPUÉS
+    del corte de ese saldo. Las anteriores ya las descontó Odoo, incluida la de
+    la propia carta: restarla siempre le quitaba esos días dos veces.
+
+    Odoo lleva el saldo en días hábiles, así que los festivos no consumen.
     """
     from .models import SolicitudVacacion
 
-    if empleado.saldo_vacaciones_dias is None or empleado.saldo_vacaciones_fecha_corte is None:
+    fecha_corte = empleado.saldo_vacaciones_fecha_corte
+    if empleado.saldo_vacaciones_dias is None or fecha_corte is None:
         return None
 
-    fecha_corte = empleado.saldo_vacaciones_fecha_corte
-    saldo = Decimal(empleado.saldo_vacaciones_dias)
+    restante = Decimal(empleado.saldo_vacaciones_dias)
+    for s in SolicitudVacacion.objects.filter(empleado=empleado, estado_local='aprobada_rrhh'):
+        if s.tipo == 'tiempo' and s.fecha_inicio and s.fecha_fin:
+            if s.fecha_inicio > fecha_corte:
+                restante -= clasificar_rango(s.fecha_inicio, s.fecha_fin)['habiles']
+        elif s.tipo == 'pago_dinero' and s.fecha_lote_nomina:
+            if s.fecha_lote_nomina > fecha_corte:
+                restante -= s.dias_compensados or 0
 
-    # Descontar la solicitud actual (y su compensación pareada si vino en la misma carta)
-    consumo_actual = Decimal(dias_habiles_actual) + Decimal(dias_dinero_actual)
-
-    # Otras solicitudes aprobadas del empleado después del corte,
-    # excluyendo la actual y su compensación pareada (ya contadas arriba).
-    excluir_ids = {solicitud.pk}
-    if compensacion_pareada:
-        excluir_ids.add(compensacion_pareada.pk)
-
-    otras = (
-        SolicitudVacacion.objects
-        .filter(empleado=empleado, estado_local='aprobada_rrhh')
-        .exclude(pk__in=excluir_ids)
-    )
-
-    consumo_otras = Decimal(0)
-    for otra in otras:
-        if otra.tipo == 'tiempo' and otra.fecha_inicio and otra.fecha_fin:
-            if otra.fecha_inicio > fecha_corte:
-                clas_o = clasificar_rango(otra.fecha_inicio, otra.fecha_fin)
-                consumo_otras += Decimal(clas_o['habiles'])
-        elif otra.tipo == 'pago_dinero' and otra.fecha_lote_nomina:
-            if otra.fecha_lote_nomina > fecha_corte:
-                consumo_otras += (otra.dias_compensados or Decimal(0))
-
-    restante = saldo - consumo_actual - consumo_otras
-    # No mostramos saldos negativos en la carta (Odoo maneja las reglas duras);
-    # si sale negativo lo mostramos como 0 y confiamos en el bloqueo de Odoo.
-    if restante < 0:
-        restante = Decimal(0)
-    return restante
+    # No mostramos saldos negativos en la carta: Odoo maneja las reglas duras.
+    return max(restante, Decimal(0))
 
 
 def buscar_compensacion_del_periodo(solicitud):
@@ -287,13 +276,9 @@ def generar_carta_vacaciones(solicitud):
         story.append(Paragraph(f'<b>{int(dias_dinero):02d}</b>&nbsp;&nbsp;días en dinero', st['linea_desglose']))
     story.append(Paragraph(f'<b>Total: {int(total_dias)} días</b>', st['total']))
 
-    # Nota del saldo restante — se calcula descontando los días hábiles
-    # (y compensados en dinero) de esta solicitud y de otras solicitudes ya
-    # aprobadas después del corte. Odoo lleva el saldo en hábiles, así que
-    # los festivos incluidos en el rango NO consumen saldo.
-    restante = _saldo_restante_al_dia(
-        empleado, solicitud, dias_habiles, dias_dinero, compensacion,
-    )
+    # Nota del saldo restante
+    _actualizar_saldo_desde_odoo(empleado)
+    restante = _saldo_restante_al_dia(empleado)
     if restante is not None:
         saldo_txt = f'{restante:.1f}'.rstrip('0').rstrip('.')
         story.append(Paragraph(
