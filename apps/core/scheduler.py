@@ -7,6 +7,7 @@ Este módulo configura las tareas que se ejecutan automáticamente:
 """
 
 import logging
+from datetime import timedelta
 from apscheduler.schedulers.background import BackgroundScheduler
 from django.core.management import call_command
 from django.utils import timezone
@@ -317,6 +318,20 @@ def start_scheduler():
             day_of_week='sun', hour=3, minute=45,
             id='limpiar_publicaciones',
             name='Borrar publicaciones vencidas de la cartelera',
+            replace_existing=True,
+            misfire_grace_time=3600,
+            coalesce=True,
+        )
+
+        # Saldos de vacaciones: diario 2:45 AM, después del cierre de Odoo (2:00).
+        # next_run_time: también al arrancar, por si un despliegue se saltó la hora.
+        scheduler.add_job(
+            _sincronizar_saldos_vacaciones,
+            'cron',
+            hour=2, minute=45, timezone='America/Bogota',
+            id='saldos_vacaciones',
+            name='Traer de Odoo los saldos de vacaciones',
+            next_run_time=timezone.now() + timedelta(minutes=2),
             replace_existing=True,
             misfire_grace_time=3600,
             coalesce=True,
@@ -1131,6 +1146,20 @@ def _limpiar_publicaciones_expiradas():
         logger.info('Limpieza de publicaciones vencidas completada.')
     except Exception as exc:
         logger.error(f'Error en limpieza de publicaciones: {exc}', exc_info=True)
+
+
+def _sincronizar_saldos_vacaciones():
+    """Corre diario a las 2:45 AM y al arrancar el scheduler."""
+    try:
+        from apps.employees.vacaciones_carta import fijar_cartas_pendientes
+        from apps.integraciones.odoo.services import sincronizar_saldos_vacaciones
+        # Primero las cartas: se calculan con el saldo más cercano a su época,
+        # y la sincronización lo reemplaza por el de hoy.
+        fijar_cartas_pendientes()
+        total = sincronizar_saldos_vacaciones()
+        logger.info(f'Saldos de vacaciones actualizados: {total}')
+    except Exception as exc:
+        logger.error(f'Error trayendo saldos de vacaciones: {exc}', exc_info=True)
 
 
 def _avisar_vencimientos_documentos():

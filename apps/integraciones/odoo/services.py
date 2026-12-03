@@ -287,3 +287,40 @@ def obtener_saldo_vacaciones_odoo(empleado):
     Empleado.objects.filter(pk=empleado.pk).update(**updates)
 
     return {'ok': True, 'saldo': saldo, 'fecha_corte': fecha_corte}
+
+
+def sincronizar_saldos_vacaciones():
+    """Trae de Odoo el saldo de vacaciones de todos los empleados (una llamada).
+
+    Retorna cuántos se actualizaron. Lanza excepción si Odoo no responde bien:
+    la corre el scheduler, que la registra; los saldos guardados no se tocan.
+    """
+    from datetime import date
+    from decimal import Decimal
+    from django.utils import timezone
+    from apps.employees.models import Empleado
+
+    url = _saldos_endpoint_url()
+    token = getattr(settings, 'SIGHU_ODOO_WEBHOOK_TOKEN', '')
+    if not url or not token:
+        return 0
+
+    response = requests.get(url, headers={'Authorization': f'Token {token}'}, timeout=120)
+    response.raise_for_status()
+    data = response.json()
+    fecha_corte = date.fromisoformat(data['fecha_corte'])
+
+    por_uuid = {str(pk): pk for pk in Empleado.objects.values_list('pk', flat=True)}
+    por_cedula = dict(Empleado.objects.values_list('numero_documento', 'pk'))
+    actualizados = 0
+    for registro in data.get('saldos') or []:
+        pk = por_uuid.get(str(registro.get('sighu_uuid'))) or por_cedula.get(str(registro.get('cedula')))
+        saldo = registro.get('saldo_dias_disponibles')
+        if pk is None or saldo is None:
+            continue
+        actualizados += Empleado.objects.filter(pk=pk).update(
+            saldo_vacaciones_dias=Decimal(str(saldo)),
+            saldo_vacaciones_fecha_corte=fecha_corte,
+            saldo_vacaciones_actualizado=timezone.now(),
+        )
+    return actualizados

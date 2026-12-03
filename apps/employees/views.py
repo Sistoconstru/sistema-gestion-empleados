@@ -4422,12 +4422,9 @@ def _equipo_del_jefe(usuario):
 def mis_vacaciones(request):
     """Historial de solicitudes de vacaciones del empleado autenticado.
 
-    El saldo de días es al ÚLTIMO CORTE MENSUAL (fin de mes anterior) según Odoo.
-    No cambia durante el mes. Por eso el cache es mensual: SIGHU solo consulta a
-    Odoo si el `fecha_corte` que tiene guardado NO es del mes anterior al actual
-    (es decir, si todavía no hemos traído el corte de este mes).
+    El saldo lo trae cada madrugada el scheduler; aquí solo se consulta a Odoo
+    si el guardado no es de hoy.
     """
-    from datetime import date
     from apps.integraciones.odoo.services import obtener_saldo_vacaciones_odoo
 
     try:
@@ -4436,22 +4433,9 @@ def mis_vacaciones(request):
         messages.info(request, 'Tu usuario no está vinculado a un empleado.')
         return redirect('core:dashboard')
 
-    # ¿Ya tenemos el saldo del corte del mes anterior al actual?
-    # Si sí (fecha_corte cae dentro del mes anterior) → no consultamos.
-    hoy = date.today()
-    if hoy.month == 1:
-        year_mes_anterior, mes_anterior = hoy.year - 1, 12
-    else:
-        year_mes_anterior, mes_anterior = hoy.year, hoy.month - 1
-
-    tiene_corte_actual = (
-        empleado.saldo_vacaciones_fecha_corte is not None
-        and empleado.saldo_vacaciones_fecha_corte.year == year_mes_anterior
-        and empleado.saldo_vacaciones_fecha_corte.month == mes_anterior
-    )
-
+    actualizado = empleado.saldo_vacaciones_actualizado
     consulta_saldo_falla = False
-    if not tiene_corte_actual:
+    if actualizado is None or timezone.localdate(actualizado) < timezone.localdate():
         resultado = obtener_saldo_vacaciones_odoo(empleado)
         if resultado.get('ok'):
             empleado.refresh_from_db(fields=[

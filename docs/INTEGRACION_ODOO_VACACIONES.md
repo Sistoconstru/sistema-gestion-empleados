@@ -156,16 +156,9 @@ claves de upsert distintas:
 **Odoo es la fuente autoritativa del saldo.** SIGHU NO calcula saldo — lo
 muestra tal como lo entrega Odoo (que ya considera vacaciones en tiempo + dinero).
 
-**El saldo es al último corte mensual, no en vivo.** Se calcula el último día
-de cada mes (procesando novedades: incapacidades, licencias, etc.) y queda
-disponible el 1° del mes siguiente. Durante todo el mes el saldo NO cambia —
-los días acumulados en el mes actual se verán en el próximo corte.
-
-Modelo elegido: **pull bajo demanda desde SIGHU** con **cache mensual**.
-Cuando el empleado abre "Mis vacaciones", SIGHU consulta a Odoo SOLO si
-todavía no tiene el corte del mes anterior al actual (ej: es 15 de julio y
-SIGHU solo tiene el saldo al 31/05 → consulta para traer el corte al 30/06).
-Si ya tiene el corte del mes anterior, no consulta.
+**El saldo es diario.** Odoo lo cierra a las 2:00 a. m. y descuenta las
+vacaciones aprobadas el día en que empiezan, no al aprobarlas. SIGHU trae el de
+todos los empleados cada día a las 2:45 a. m. (y al arrancar) en una sola consulta.
 
 ### Ventajas del pull vs push
 
@@ -220,22 +213,10 @@ Cuando la consulta es puntual (`?sighu_uuid=X`), se espera 0 o 1 elementos en
 - **Env var opcional** `SIGHU_ODOO_SALDOS_TIMEOUT`: segundos (default `3`).
 - **Auth**: reutiliza `SIGHU_ODOO_WEBHOOK_TOKEN`. No hay token separado.
 
-### Comportamiento del cache mensual
+### Quién usa el saldo
 
-Regla: **SIGHU consulta a Odoo si NO tiene el `fecha_corte` del mes anterior
-al actual**.
-
-Ejemplos (hoy = 15 de julio 2026):
-- `fecha_corte guardada = 30/06/2026` → ya está el corte de junio → NO consulta.
-- `fecha_corte guardada = 31/05/2026` → falta el corte de junio → consulta.
-- `fecha_corte guardada = None` → nunca se ha consultado → consulta.
-
-Al llegar el 1° de agosto:
-- `fecha_corte guardada = 30/06/2026` → mes anterior a agosto = julio → falta
-  el corte de julio → consulta.
-
-Este esquema significa que **cada empleado consulta a Odoo como máximo una
-vez por mes**, la primera vez que abre "Mis vacaciones" después del corte.
+- **Mis vacaciones** (empleado) y **Vacaciones del equipo** (jefe) muestran el
+  saldo guardado. La primera consulta a Odoo si el guardado no es de hoy.
 
 ### Carta de vacaciones
 
@@ -257,16 +238,6 @@ se estima una única vez a partir del saldo conocido más cercano (15 días por 
   con Odoo en este momento".
 - Si nunca se ha obtenido saldo Y Odoo falla ahora: se muestra "— sin sincronizar —"
   con explicación al empleado.
-- El siguiente request del mismo mes reintenta (porque `fecha_corte` sigue sin
-  ser la del mes anterior), sin necesidad de esperar timers.
-
-### Ajustes fuera de eventos de vacaciones
-
-Cierres anuales, ajustes manuales u otras razones que modifiquen el saldo en
-Odoo **dentro del mismo mes en curso** NO se ven reflejados hasta el siguiente
-corte, porque SIGHU no vuelve a consultar dentro del mismo mes. Es consistente
-con el modelo mensual — el saldo solo cambia en el corte.
-
 ---
 
 ## Ejemplos

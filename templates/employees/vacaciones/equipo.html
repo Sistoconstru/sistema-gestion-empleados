@@ -22,7 +22,7 @@
 
     <div class="card mb-4">
         <div class="card-header bg-corporativo text-white">
-            <i class="fas fa-users me-2"></i>Mi equipo ({{ equipo.count }})
+            <i class="fas fa-users me-2"></i>Mi equipo ({{ equipo|length }})
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -33,6 +33,7 @@
                             <th>Documento</th>
                             <th>Cargo actual</th>
                             <th>Sede</th>
+                            <th class="text-end">Días disponibles</th>
                             <th></th>
                         </tr>
                     </thead>
@@ -43,6 +44,7 @@
                                 <td>{{ e.numero_documento }}</td>
                                 <td>{{ e.nombre_cargo_actual|default:'—' }}</td>
                                 <td>{{ e.sede.nombre|default:'—' }}</td>
+                                <td class="text-end"{% if e.saldo_vacaciones_fecha_corte %} title="Al corte del {{ e.saldo_vacaciones_fecha_corte|date:'d/m/Y' }}"{% endif %}>{% if e.saldo_vacaciones_dias is not None %}<strong>{{ e.saldo_vacaciones_dias|floatformat:2 }}</strong>{% else %}—{% endif %}</td>
                                 <td class="text-end">
                                     {% if e.solicitud_vigente %}
                                         <button type="button" class="btn btn-sm btn-outline-secondary" disabled
@@ -58,7 +60,7 @@
                                 </td>
                             </tr>
                         {% empty %}
-                            <tr><td colspan="5" class="text-center text-muted py-4">No tienes empleados a cargo en este momento.</td></tr>
+                            <tr><td colspan="6" class="text-center text-muted py-4">No tienes empleados a cargo en este momento.</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>

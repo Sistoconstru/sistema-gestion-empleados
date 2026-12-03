@@ -184,6 +184,17 @@ def _fijar_saldos(ids):
         fijar_saldo_carta(s)
 
 
+def fijar_cartas_pendientes():
+    """Fija el saldo de las cartas aprobadas que aún no lo tienen."""
+    from .models import SolicitudVacacion
+
+    _fijar_saldos(list(
+        SolicitudVacacion.objects
+        .filter(estado_local='aprobada_rrhh', carta_saldo_restante__isnull=True)
+        .values_list('pk', flat=True)
+    ))
+
+
 def buscar_compensacion_del_periodo(solicitud):
     """Retorna una SolicitudVacacion de tipo=pago_dinero cercana en el tiempo
     a la solicitud de tiempo dada, o None si no hay.
