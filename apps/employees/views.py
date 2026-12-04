@@ -6193,12 +6193,6 @@ def vacaciones_equipo(request):
     """
     equipo = list(_equipo_del_jefe(request.user))
 
-    # Anotar en cada empleado su solicitud vigente (si existe) para que la UI
-    # deshabilite el botón "Solicitar vacaciones" en lugar de dejar al jefe
-    # avanzar al formulario y chocarse con el bloqueo.
-    for emp in equipo:
-        emp.solicitud_vigente = _solicitud_vigente_de(emp)
-
     solicitudes = SolicitudVacacion.objects.select_related(
         'empleado', 'jefe_solicitante',
     )
@@ -6209,28 +6203,6 @@ def vacaciones_equipo(request):
         'equipo': equipo,
         'solicitudes': solicitudes,
     })
-
-
-def _solicitud_vigente_de(empleado):
-    """Retorna la SolicitudVacacion vigente del empleado o None.
-
-    Se considera vigente si bloquea la creación de una nueva: tipo=tiempo, en
-    un estado activo (borrador, pendiente Odoo o aprobada) y con fecha_fin
-    todavía no pasada. Las compensaciones en dinero (tipo=pago_dinero) no
-    bloquean porque son eventos puntuales de nómina, no ausencias.
-    """
-    from datetime import date
-    return (
-        SolicitudVacacion.objects
-        .filter(
-            empleado=empleado,
-            tipo='tiempo',
-            estado_local__in=['borrador', 'enviada_pendiente_rrhh', 'aprobada_rrhh'],
-            fecha_fin__gte=date.today(),
-        )
-        .order_by('-fecha_creacion')
-        .first()
-    )
 
 
 @login_required
@@ -6283,24 +6255,14 @@ def vacacion_calcular_fechas(request):
 
 @login_required
 def vacacion_nueva(request, empleado_id):
-    """Form para crear y enviar una vacación de un empleado del equipo."""
+    """Form para crear y enviar una vacación de un empleado del equipo.
+
+    Un empleado puede tener varias solicitudes a la vez: Odoo valida los cruces
+    de fechas y el saldo, y devuelve el motivo si rechaza.
+    """
     empleado = get_object_or_404(Empleado, id=empleado_id)
     if not _puede_solicitar_vacacion_para(request.user, empleado):
         messages.error(request, 'No tienes permiso para solicitar vacaciones de este empleado.')
-        return redirect('employees:vacaciones_equipo')
-
-    # Bloqueo: un empleado no puede tener dos solicitudes de tiempo vigentes.
-    vigente = _solicitud_vigente_de(empleado)
-    if vigente:
-        estado_hum = vigente.get_estado_local_display()
-        messages.warning(
-            request,
-            f'{empleado.nombre_completo} ya tiene una solicitud vigente del '
-            f'{vigente.fecha_inicio.strftime("%d/%m/%Y")} al '
-            f'{vigente.fecha_fin.strftime("%d/%m/%Y")} ({estado_hum}). '
-            f'Podrás crear una nueva cuando termine ese periodo o si RRHH la '
-            f'rechaza/cancela.'
-        )
         return redirect('employees:vacaciones_equipo')
 
     if request.method == 'POST':

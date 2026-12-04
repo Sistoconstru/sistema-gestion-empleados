@@ -14,6 +14,10 @@ a Odoo para validación de saldo y aprobación por RRHH. Odoo notifica de vuelta
 cuando el estado cambia.
 
 - Push: SIGHU → webhook Odoo (fuera del alcance de este doc).
+- Un empleado puede tener varias solicitudes a la vez. SIGHU no las bloquea: Odoo
+  valida los cruces de fechas y el saldo, y devuelve el motivo si rechaza.
+- Cada solicitud aprobada tiene su propia carta. Su saldo descuenta esa solicitud y
+  las aprobadas antes, no las aprobadas después.
 - Callback: Odoo → `POST /api/v1/odoo/vacaciones/estado/` (endpoint 1).
 
 ### B) Origen Odoo → SIGHU (flujo de RRHH)

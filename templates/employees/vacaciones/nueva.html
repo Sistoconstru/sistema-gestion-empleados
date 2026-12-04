@@ -65,7 +65,7 @@
                 <div class="col-12">
                     <div id="resultado-calculo" class="alert py-2 mb-2 d-none" role="status"></div>
                     <small class="text-muted">
-                        Los días a disfrutar son hábiles: no cuentan domingos ni festivos. Odoo valida el saldo al enviar.
+                        Los días a disfrutar son hábiles: no cuentan domingos ni festivos. Odoo valida el saldo y los cruces de fechas al enviar.
                     </small>
                 </div>
                 <div class="col-12">
@@ -141,6 +141,11 @@
         mostrar('Vacaciones hasta el ' + d.fin_texto + '. ' + regreso, 'alert-success');
         if (d.regresa_sabado) sugerirUnDiaMas(d.dias);
     }
+
+    // Un doble clic enviaría la solicitud dos veces y Odoo rechazaría la segunda.
+    const enviar = fin.form.querySelector('button[type="submit"]');
+    fin.form.addEventListener('submit', () => { enviar.disabled = true; });
+    window.addEventListener('pageshow', () => { enviar.disabled = false; });
 
     document.getElementById('btn-calcular').addEventListener('click', () => calcular('dias'));
     dias.addEventListener('change', () => { if (inicio.value && dias.value) calcular('dias'); });

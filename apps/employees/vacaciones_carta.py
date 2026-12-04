@@ -57,19 +57,23 @@ def _fecha_larga_may(d):
     return f'{d.day:02d} DE {MESES_ES[d.month].upper()} DE {d.year}'
 
 
-def fecha_aprobacion(solicitud):
-    """Día en que RRHH aprobó, según Odoo; si no vino, el de registro en SIGHU."""
+def _momento_aprobacion(solicitud):
+    """Cuándo aprobó RRHH, según Odoo; si no vino, cuándo se registró en SIGHU."""
     respuesta = solicitud.respuesta_odoo
     texto = str((respuesta.get('fecha_estado') if isinstance(respuesta, dict) else '') or '')
     try:
-        if len(texto) == 10:
-            return date.fromisoformat(texto)
+        if len(texto) == 10:  # solo el día: hora local, para no correrlo
+            return timezone.make_aware(datetime.fromisoformat(texto))
         momento = datetime.fromisoformat(texto.replace('Z', '+00:00'))
     except ValueError:
         momento = solicitud.fecha_creacion
     if timezone.is_naive(momento):
         momento = momento.replace(tzinfo=dt_timezone.utc)  # Odoo guarda en UTC
-    return timezone.localtime(momento).date()
+    return momento
+
+
+def fecha_aprobacion(solicitud):
+    return timezone.localtime(_momento_aprobacion(solicitud)).date()
 
 
 def _inicio(solicitud):
@@ -96,13 +100,22 @@ def _corte_de_la_carta(solicitud):
     return aprobada
 
 
+def _orden(solicitud):
+    """Orden en que las solicitudes de un empleado comprometen su saldo.
+
+    Es el de aprobación, no el de disfrute: así una solicitud aprobada después
+    no cambia lo que dice una carta anterior, aunque se disfrute primero.
+    """
+    return _corte_de_la_carta(solicitud), _momento_aprobacion(solicitud), _inicio(solicitud), solicitud.pk
+
+
 def _calcular_saldo_restante(solicitud, corte):
     """Días que le quedaban al empleado, contando ya esta solicitud, en `corte`.
 
     Parte del saldo de Odoo que tenga SIGHU, que puede ser de otra fecha, y lo
     lleva al corte: quita lo acumulado entre las dos fechas, devuelve lo que
-    Odoo descontó por vacaciones posteriores a estas y resta lo de estas (y
-    las anteriores) que aún no haya descontado. Odoo descuenta el día en que
+    Odoo descontó por solicitudes aprobadas después y resta lo de esta (y las
+    aprobadas antes) que aún no haya descontado. Odoo descuenta el día en que
     empieza el disfrute, no al aprobar.
     """
     from .models import SolicitudVacacion
@@ -116,7 +129,7 @@ def _calcular_saldo_restante(solicitud, corte):
     compensacion = buscar_compensacion_del_periodo(solicitud)
     incluidas = {solicitud.pk, compensacion.pk if compensacion else None}
     for s in SolicitudVacacion.objects.filter(empleado=empleado, estado_local='aprobada_rrhh'):
-        en_la_carta = s.pk in incluidas or _inicio(s) <= _inicio(solicitud)
+        en_la_carta = s.pk in incluidas or _orden(s) <= _orden(solicitud)
         ya_descontada = max(_inicio(s), fecha_aprobacion(s)) <= fecha_saldo
         if en_la_carta and not ya_descontada:
             restante -= _dias_de_saldo(s)
@@ -157,20 +170,17 @@ def fijar_saldo_carta(solicitud):
 def solicitud_cambio_en_odoo(solicitud):
     """Odoo aprobó, canceló o corrigió la solicitud: su carta se fija de nuevo.
 
-    Una compensación en dinero se imprime en la carta de las vacaciones del
-    mismo período, así que esa también.
+    Una compensación en dinero se imprime en la carta de sus vacaciones, así
+    que esa también.
     """
     from apps.surveys.avisos import en_segundo_plano
     from .models import SolicitudVacacion
 
     afectadas = [solicitud]
-    if solicitud.tipo == 'pago_dinero' and solicitud.fecha_lote_nomina:
-        margen = timedelta(days=DIAS_CERCANIA_COMPENSACION)
-        afectadas += SolicitudVacacion.objects.filter(
-            empleado=solicitud.empleado, tipo='tiempo', estado_local='aprobada_rrhh',
-            fecha_inicio__lte=solicitud.fecha_lote_nomina + margen,
-            fecha_fin__gte=solicitud.fecha_lote_nomina - margen,
-        )
+    if solicitud.tipo == 'pago_dinero':
+        vacaciones = _vacaciones_de_la_compensacion(solicitud)
+        if vacaciones:
+            afectadas.append(vacaciones)
     ids = [s.pk for s in afectadas]
     SolicitudVacacion.objects.filter(pk__in=ids).update(carta_saldo_restante=None, carta_saldo_corte=None)
     # En segundo plano: consulta a Odoo, que está esperando nuestra respuesta.
@@ -195,12 +205,40 @@ def fijar_cartas_pendientes():
     ))
 
 
+def _vacaciones_de_la_compensacion(compensacion):
+    """Única solicitud de tiempo en cuya carta se imprime la compensación.
+
+    Con varias vacaciones cercanas, es la más próxima al lote de nómina entre
+    las ya aprobadas; si no había ninguna, la primera que se apruebe. Así no se
+    repite en dos cartas ni se pasa de una a otra.
+    """
+    from .models import SolicitudVacacion
+
+    lote = compensacion.fecha_lote_nomina
+    if not lote:
+        return None
+    margen = timedelta(days=DIAS_CERCANIA_COMPENSACION)
+    pagada = _momento_aprobacion(compensacion)
+
+    def prioridad(s):
+        if _momento_aprobacion(s) > pagada:
+            return 1, _momento_aprobacion(s), s.pk
+        distancia = max(s.fecha_inicio - lote, lote - s.fecha_fin, timedelta(0))
+        return 0, distancia, s.pk
+
+    return min(SolicitudVacacion.objects.filter(
+        empleado=compensacion.empleado, tipo='tiempo', estado_local='aprobada_rrhh',
+        fecha_inicio__lte=lote + margen, fecha_fin__gte=lote - margen,
+    ), key=prioridad, default=None)
+
+
 def buscar_compensacion_del_periodo(solicitud):
     """Retorna una SolicitudVacacion de tipo=pago_dinero cercana en el tiempo
     a la solicitud de tiempo dada, o None si no hay.
 
     Cercanía: la fecha_lote_nomina de la compensación cae a menos de
-    DIAS_CERCANIA_COMPENSACION días de fecha_inicio o fecha_fin de la solicitud.
+    DIAS_CERCANIA_COMPENSACION días de fecha_inicio o fecha_fin de la solicitud,
+    y no le corresponde a otras vacaciones cercanas.
     """
     from .models import SolicitudVacacion
 
@@ -210,7 +248,7 @@ def buscar_compensacion_del_periodo(solicitud):
     ventana_ini = solicitud.fecha_inicio - timedelta(days=DIAS_CERCANIA_COMPENSACION)
     ventana_fin = (solicitud.fecha_fin or solicitud.fecha_inicio) + timedelta(days=DIAS_CERCANIA_COMPENSACION)
 
-    return (
+    compensaciones = (
         SolicitudVacacion.objects
         .filter(
             empleado=solicitud.empleado,
@@ -220,8 +258,8 @@ def buscar_compensacion_del_periodo(solicitud):
             fecha_lote_nomina__lte=ventana_fin,
         )
         .order_by('-fecha_creacion')
-        .first()
     )
+    return next((c for c in compensaciones if _vacaciones_de_la_compensacion(c) == solicitud), None)
 
 
 def _construir_estilos():

@@ -9,7 +9,7 @@ from django.urls import reverse
 from reportlab.platypus import Paragraph
 
 from apps.employees.models import Empleado, SolicitudVacacion
-from apps.employees.vacaciones_carta import fijar_saldo_carta
+from apps.employees.vacaciones_carta import buscar_compensacion_del_periodo, fijar_saldo_carta
 from apps.integraciones.odoo.tests import _crear_empleado_minimo
 
 ODOO = 'apps.integraciones.odoo.services.obtener_saldo_vacaciones_odoo'
@@ -81,6 +81,30 @@ class CartaVacacionesTests(TestCase):
         self.solicitud('2026-11-10', tipo='pago_dinero', fecha_lote_nomina=date(2026, 11, 15), dias_compensados=7)
         self.saldo('20', date(2026, 11, 5))
         self.assertEqual(self.fijar(s)[0], Decimal('7'))
+
+    def test_varias_solicitudes_descuentan_en_orden_de_aprobacion(self):
+        """La de febrero se aprobó antes el mismo día, aunque se disfrute después."""
+        febrero = self.solicitud('2026-11-05', fecha_inicio=date(2027, 2, 8), fecha_fin=date(2027, 2, 13))
+        self.saldo('20', date(2026, 11, 5))
+        sola = self.fijar(febrero)
+        noviembre = self.solicitud('2026-11-05', fecha_inicio=date(2026, 11, 23), fecha_fin=date(2026, 11, 28))
+        noviembre.respuesta_odoo = {'fecha_estado': '2026-11-05T16:00:00Z'}
+        noviembre.save()
+        self.assertEqual(self.fijar(noviembre)[0], Decimal('8'))
+        # La de febrero dice lo mismo si se calcula cuando ya existen las dos.
+        SolicitudVacacion.objects.filter(pk=febrero.pk).update(carta_saldo_restante=None)
+        self.assertEqual(self.fijar(febrero), sola)
+        self.assertEqual(sola[0], Decimal('14'))
+
+    def test_el_dinero_sale_en_una_sola_carta(self):
+        lejana = self.solicitud('2026-11-05', fecha_inicio=date(2026, 11, 9), fecha_fin=date(2026, 11, 10))
+        cercana = self.solicitud('2026-11-05', fecha_inicio=date(2026, 11, 23), fecha_fin=date(2026, 11, 28))
+        pago = self.solicitud('2026-11-10', tipo='pago_dinero', fecha_lote_nomina=date(2026, 11, 20), dias_compensados=7)
+        # Aprobada después del pago: no se lo quita a la carta que ya lo tenía.
+        posterior = self.solicitud('2026-11-18', fecha_inicio=date(2026, 11, 20), fecha_fin=date(2026, 11, 21))
+        self.assertEqual(buscar_compensacion_del_periodo(cercana), pago)
+        self.assertIsNone(buscar_compensacion_del_periodo(lejana))
+        self.assertIsNone(buscar_compensacion_del_periodo(posterior))
 
     def test_sin_saldo_avisa_a_rrhh(self):
         s = self.solicitud('2026-11-05', fecha_inicio=date(2026, 11, 23), fecha_fin=date(2026, 11, 28))
