@@ -21,7 +21,7 @@ cuando el estado cambia.
 - Callback: Odoo → `POST /api/v1/odoo/vacaciones/estado/` (endpoint 1).
 
 **Vacaciones en dinero.** El jefe también las pide en SIGHU, hasta la mitad de los
-días disponibles. Van al mismo webhook y con el mismo token:
+días disponibles y una vez cada 6 meses. Van al mismo webhook y con el mismo token:
 
 ```json
 {"tipo": "dinero", "solicitud_sighu_id": "<id de la SolicitudVacacion>",

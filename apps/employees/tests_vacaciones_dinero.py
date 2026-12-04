@@ -58,15 +58,32 @@ class VacacionesDineroTests(TestCase):
                 self.assertContains(r, 'Pendiente RRHH')
                 self.assertNotContains(r, f'data-pk="{s.pk}"')  # no tiene fechas que editar
 
-    def test_maximo_la_mitad_contando_lo_ya_pedido(self):
+    def test_maximo_la_mitad(self):
         self.assertIsNone(self.pedir(8))
         self.assertContains(self.respuesta, 'máximo 7 día')
-        self.assertIsNotNone(self.pedir(4))
-        self.pedir(4)
-        self.assertContains(self.respuesta, 'máximo 3 día')
-        self.pedir(3)
+        self.assertIsNotNone(self.pedir(7))
+
+    def test_una_cada_seis_meses(self):
+        self.pedir(2)
+        self.pedir(2)
+        self.assertContains(self.respuesta, 'Podrá pedir otra desde el')
+        self.assertEqual(SolicitudVacacion.objects.count(), 1)
+        # Una rechazada no hace esperar.
+        SolicitudVacacion.objects.update(estado_local='rechazada_rrhh')
+        self.pedir(2)
         self.assertEqual(SolicitudVacacion.objects.count(), 2)
-        self.assertContains(self.client.get(self.url), 'no puede pedir más días en dinero')
+        # Pasados seis meses puede pedir otra.
+        SolicitudVacacion.objects.update(
+            estado_local='aprobada_rrhh', fecha_creacion=timezone.now() - timedelta(days=185))
+        self.pedir(2)
+        self.assertEqual(SolicitudVacacion.objects.count(), 3)
+
+    def test_pago_antiguo_importado_hace_poco_no_hace_esperar(self):
+        SolicitudVacacion.objects.create(
+            empleado=self.emp, tipo='pago_dinero', estado_local='aprobada_rrhh', creado_por=self.rrhh,
+            fecha_lote_nomina=timezone.localdate() - timedelta(days=200))
+        self.pedir(2)
+        self.assertEqual(SolicitudVacacion.objects.count(), 2)
 
     def test_sin_saldo_no_se_puede(self):
         Empleado.objects.update(saldo_vacaciones_dias=None)

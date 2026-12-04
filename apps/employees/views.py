@@ -6282,25 +6282,26 @@ def _enviar_vacacion(request, solicitud):
         messages.error(request, f'Rechazada/Error: {solicitud.motivo_rechazo}')
 
 
-def _dias_en_dinero(empleado):
-    """(máximo que puede pedir en dinero, días ya comprometidos en dinero).
+MESES_ENTRE_VACACIONES_EN_DINERO = 6
 
-    El máximo es la mitad de los días disponibles, contando las solicitudes en
-    dinero que Odoo aún no ha descontado del saldo; None si no hay saldo.
+
+def _proxima_vacacion_en_dinero(empleado):
+    """Desde cuándo puede pedir otra vez vacaciones en dinero; None si ya puede.
+
+    Cuentan también las que RRHH aplicó en Odoo. Esas pudieron importarse tiempo
+    después de pagadas, por eso vale la fecha del lote si es anterior.
     """
-    from apps.employees.vacaciones_carta import fecha_aprobacion
+    from dateutil.relativedelta import relativedelta
 
-    saldo, corte = empleado.saldo_vacaciones_dias, empleado.saldo_vacaciones_fecha_corte
-    if saldo is None:
-        return None, 0
-    comprometidos = sum(
-        s.dias_compensados or 0
-        for s in SolicitudVacacion.objects.filter(
-            empleado=empleado, tipo='pago_dinero',
-            estado_local__in=['borrador', 'error_envio', 'enviada_pendiente_rrhh', 'aprobada_rrhh'])
-        if s.estado_local != 'aprobada_rrhh' or (corte and fecha_aprobacion(s) >= corte)
-    )
-    return max(int(saldo / 2 - comprometidos), 0), comprometidos
+    fechas = [
+        min(filter(None, (timezone.localdate(s.fecha_creacion), s.fecha_lote_nomina)))
+        for s in SolicitudVacacion.objects.filter(empleado=empleado, tipo='pago_dinero').exclude(
+            estado_local__in=['rechazada_odoo', 'rechazada_rrhh', 'cancelada_rrhh'])
+    ]
+    if not fechas:
+        return None
+    proxima = max(fechas) + relativedelta(months=MESES_ENTRE_VACACIONES_EN_DINERO)
+    return proxima if proxima > timezone.localdate() else None
 
 
 @login_required
@@ -6312,9 +6313,11 @@ def vacacion_dinero_nueva(request, empleado_id):
         return redirect('employees:vacaciones_equipo')
 
     _saldo_vacaciones_al_dia(empleado)
-    maximo, comprometidos = _dias_en_dinero(empleado)
+    saldo = empleado.saldo_vacaciones_dias
+    maximo = None if saldo is None else max(int(saldo / 2), 0)
+    proxima = _proxima_vacacion_en_dinero(empleado)
     form = VacacionDineroForm(request.POST or None, maximo=maximo or 0)
-    if request.method == 'POST' and form.is_valid():
+    if request.method == 'POST' and not proxima and form.is_valid():
         solicitud = SolicitudVacacion.objects.create(
             empleado=empleado, tipo='pago_dinero', estado_local='borrador',
             dias_compensados=form.cleaned_data['dias'],
@@ -6326,7 +6329,7 @@ def vacacion_dinero_nueva(request, empleado_id):
         return redirect('employees:vacaciones_equipo')
 
     return render(request, 'employees/vacaciones/nueva_dinero.html', {
-        'empleado': empleado, 'form': form, 'maximo': maximo, 'comprometidos': comprometidos,
+        'empleado': empleado, 'form': form, 'maximo': maximo, 'proxima': proxima,
     })
 
 
