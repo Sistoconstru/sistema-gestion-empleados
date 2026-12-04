@@ -656,6 +656,12 @@ class SolicitudVacacion(BaseModel):
             return None
         return (self.fecha_fin - self.fecha_inicio).days + 1
 
+    @property
+    def puede_reenviarse(self):
+        """Solicitud en dinero que quizá no llegó a Odoo; repetir el envío no duplica."""
+        return (self.tipo == 'pago_dinero' and self.compensacion_id_odoo is None
+                and self.estado_local in ('borrador', 'error_envio'))
+
     def clean(self):
         from django.core.exceptions import ValidationError
         if self.fecha_inicio and self.fecha_fin and self.fecha_fin < self.fecha_inicio:

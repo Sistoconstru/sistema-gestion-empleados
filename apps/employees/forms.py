@@ -1504,6 +1504,24 @@ class DocumentoFamiliarForm(forms.ModelForm):
 # VACACIONES (jefe → Odoo)
 # =============================================================================
 
+class VacacionDineroForm(forms.Form):
+    """Días de vacaciones que se piden en dinero, hasta `maximo`."""
+    dias = forms.IntegerField(min_value=1, widget=forms.NumberInput(attrs={'class': 'form-control', 'inputmode': 'numeric'}))
+    observaciones = forms.CharField(
+        required=False, widget=forms.Textarea(attrs={'class': 'form-control', 'rows': 2, 'placeholder': 'Opcional'}))
+
+    def __init__(self, *args, maximo, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.maximo = maximo
+        self.fields['dias'].widget.attrs['max'] = maximo
+
+    def clean_dias(self):
+        dias = self.cleaned_data['dias']
+        if dias > self.maximo:
+            raise forms.ValidationError(f'Puede pedir en dinero máximo {self.maximo} día(s).')
+        return dias
+
+
 class SolicitudVacacionForm(forms.ModelForm):
     class Meta:
         model = SolicitudVacacion

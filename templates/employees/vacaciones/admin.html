@@ -57,9 +57,12 @@
                                     <td>{{ e.numero_documento }}</td>
                                     <td>{{ e.nombre_cargo_actual|default:'—' }}</td>
                                     <td>{{ e.sede.nombre|default:'—' }}</td>
-                                    <td class="text-end">
+                                    <td class="text-end text-nowrap">
                                         <a class="btn btn-sm btn-corporativo" href="{% url 'employees:vacacion_nueva' e.id %}">
                                             <i class="fas fa-plus me-1"></i>Solicitar
+                                        </a>
+                                        <a class="btn btn-sm btn-outline-corporativo" href="{% url 'employees:vacacion_dinero_nueva' e.id %}" title="Solicitar vacaciones en dinero">
+                                            <i class="fas fa-money-bill-wave me-1"></i>En dinero
                                         </a>
                                     </td>
                                 </tr>
@@ -132,13 +135,14 @@
                         {% for s in page_obj %}
                             <tr>
                                 <td><strong>{{ s.empleado.nombre_completo }}</strong><br><small class="text-muted">{{ s.empleado.numero_documento }}</small></td>
-                                <td>{{ s.fecha_inicio|date:'d/m/Y' }}</td>
+                                <td>{% if s.tipo == 'pago_dinero' %}<span class="badge bg-warning text-dark">En dinero</span>{% else %}{{ s.fecha_inicio|date:'d/m/Y' }}{% endif %}</td>
                                 <td>{{ s.fecha_fin|date:'d/m/Y' }}</td>
-                                <td>{{ s.dias_calendario }}</td>
+                                <td>{{ s.dias_calendario|default:'—' }}</td>
                                 <td>{{ s.jefe_solicitante.nombre_completo|default:'—' }}</td>
                                 <td>
                                     {% if s.estado_local == 'enviada_pendiente_rrhh' %}
                                         <span class="badge bg-info">Pendiente RRHH</span>
+                                        {% if s.tipo == 'tiempo' %}
                                         <button type="button" class="btn btn-sm btn-outline-corporativo ms-1 btn-editar-fechas"
                                                 data-pk="{{ s.pk }}"
                                                 data-empleado="{{ s.empleado.nombre_completo }}"
@@ -147,6 +151,7 @@
                                                 title="Editar fechas mientras está en trámite">
                                             <i class="fas fa-pen"></i>
                                         </button>
+                                        {% endif %}
                                     {% elif s.estado_local == 'aprobada_rrhh' %}
                                         <span class="badge bg-success">Aprobada</span>
                                         <a class="btn btn-sm btn-outline-corporativo ms-1"
@@ -165,6 +170,7 @@
                                     {% else %}
                                         <span class="badge bg-secondary">{{ s.get_estado_local_display }}</span>
                                     {% endif %}
+                                    {% include "employees/vacaciones/_reenviar_dinero.html" %}
                                 </td>
                                 <td>{{ s.leave_id_odoo|default:'—' }}</td>
                                 <td class="small">{{ s.motivo_rechazo|default:s.observaciones|truncatechars:80 }}</td>

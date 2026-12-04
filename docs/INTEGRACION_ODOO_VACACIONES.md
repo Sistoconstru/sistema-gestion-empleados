@@ -20,13 +20,23 @@ cuando el estado cambia.
   las aprobadas antes, no las aprobadas después.
 - Callback: Odoo → `POST /api/v1/odoo/vacaciones/estado/` (endpoint 1).
 
+**Vacaciones en dinero.** El jefe también las pide en SIGHU, hasta la mitad de los
+días disponibles. Van al mismo webhook y con el mismo token:
+
+```json
+{"tipo": "dinero", "solicitud_sighu_id": "<id de la SolicitudVacacion>",
+ "sighu_uuid": "...", "dias": 7, "aprobado_por": "...", "observaciones": "..."}
+```
+
+Odoo responde `recibido`, o `rechazado` con `motivo`, sin `leave_id`. Reenviar el mismo
+id no duplica. La decisión de RRHH llega por el endpoint 2 con `solicitud_sighu_id`.
+
 ### B) Origen Odoo → SIGHU (flujo de RRHH)
 
 RRHH crea la solicitud directamente en Odoo. Aplica a dos casos:
 
 - **Vacaciones en tiempo** (días libres) creadas por RRHH sin pasar por el jefe.
-- **Compensaciones en dinero** (`tipo="dinero"`), que por naturaleza solo se
-  originan en Odoo por RRHH.
+- **Compensaciones en dinero** (`tipo="dinero"`) aplicadas por RRHH.
 
 Al aprobar/cancelar, Odoo llama a SIGHU. Es el mismo endpoint para ambos casos.
 
@@ -138,7 +148,10 @@ claves de upsert distintas:
   in-app específica para cada tipo (`vacacion_aprobada` vs `vacacion_comp_aprobada`).
   Idempotente: `ya_procesado` no notifica. Un update de `pendiente → pendiente`
   con cambio de fechas (corrección de RRHH) tampoco notifica.
-- **Estados permitidos:** `pendiente`, `aprobada`, `cancelada`.
+- **`solicitud_sighu_id`** (solo `tipo=dinero`): la solicitud nació en SIGHU. Se
+  actualiza esa y nunca se crea otra; si no existe, responde 404. `compensacion_id`
+  solo es obligatorio al aprobar.
+- **Estados permitidos:** `pendiente`, `aprobada`, `rechazada`, `cancelada`.
   - `pendiente` → `estado_local='enviada_pendiente_rrhh'`. Solo informativo:
     el empleado y el jefe ven la solicitud como "en trámite" pero la aprobación
     es de RRHH desde Odoo. Uso típico: RRHH creó la solicitud en Odoo y aún

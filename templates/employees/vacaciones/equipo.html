@@ -45,9 +45,12 @@
                                 <td>{{ e.nombre_cargo_actual|default:'—' }}</td>
                                 <td>{{ e.sede.nombre|default:'—' }}</td>
                                 <td class="text-end"{% if e.saldo_vacaciones_fecha_corte %} title="Al corte del {{ e.saldo_vacaciones_fecha_corte|date:'d/m/Y' }}"{% endif %}>{% if e.saldo_vacaciones_dias is not None %}<strong>{{ e.saldo_vacaciones_dias|floatformat:2 }}</strong>{% else %}—{% endif %}</td>
-                                <td class="text-end">
+                                <td class="text-end text-nowrap">
                                     <a class="btn btn-sm btn-corporativo" href="{% url 'employees:vacacion_nueva' e.id %}">
                                         <i class="fas fa-plus me-1"></i>Solicitar vacaciones
+                                    </a>
+                                    <a class="btn btn-sm btn-outline-corporativo" href="{% url 'employees:vacacion_dinero_nueva' e.id %}" title="Solicitar vacaciones en dinero">
+                                        <i class="fas fa-money-bill-wave me-1"></i>En dinero
                                     </a>
                                 </td>
                             </tr>
@@ -118,6 +121,7 @@
                                 <td>
                                     {% if s.estado_local == 'enviada_pendiente_rrhh' %}
                                         <span class="badge bg-info">Pendiente RRHH</span>
+                                        {% if s.tipo == 'tiempo' %}
                                         <button type="button" class="btn btn-sm btn-outline-corporativo ms-1 btn-editar-fechas"
                                                 data-pk="{{ s.pk }}"
                                                 data-empleado="{{ s.empleado.nombre_completo }}"
@@ -126,6 +130,7 @@
                                                 title="Editar fechas mientras está en trámite">
                                             <i class="fas fa-pen"></i>
                                         </button>
+                                        {% endif %}
                                     {% elif s.estado_local == 'aprobada_rrhh' %}
                                         <span class="badge bg-success">Aprobada</span>
                                     {% elif s.estado_local == 'rechazada_rrhh' %}
@@ -139,6 +144,7 @@
                                     {% else %}
                                         <span class="badge bg-secondary">{{ s.get_estado_local_display }}</span>
                                     {% endif %}
+                                    {% include "employees/vacaciones/_reenviar_dinero.html" %}
                                 </td>
                                 <td class="small">
                                     {% if s.jefe_solicitante %}

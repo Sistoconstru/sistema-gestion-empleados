@@ -1,0 +1,80 @@
+{% extends 'base.html' %}
+
+{% block title %}Vacaciones en dinero — {{ empleado.nombre_completo }}{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="mb-0"><i class="fas fa-money-bill-wave text-corporativo me-2"></i>Solicitar vacaciones en dinero</h2>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'employees:vacaciones_equipo' %}">
+            <i class="fas fa-arrow-left"></i> Volver
+        </a>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <div class="small text-muted">Empleado</div>
+                    <h5 class="mb-0">{{ empleado.nombre_completo }}</h5>
+                    <small class="text-muted">{{ empleado.numero_documento }}</small>
+                </div>
+                <div class="col-md-3">
+                    <div class="small text-muted">Días disponibles{% if empleado.saldo_vacaciones_fecha_corte %} al {{ empleado.saldo_vacaciones_fecha_corte|date:'d/m/Y' }}{% endif %}</div>
+                    <h5 class="mb-0">{{ empleado.saldo_vacaciones_dias|floatformat:2|default:'—' }}</h5>
+                </div>
+                <div class="col-md-3">
+                    <div class="small text-muted">Máximo en dinero</div>
+                    <h5 class="mb-0">{% if maximo is None %}—{% else %}{{ maximo }} día{{ maximo|pluralize }}{% endif %}</h5>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-body">
+            {% if maximo is None %}
+                <div class="alert alert-warning mb-0">
+                    Odoo no ha entregado el saldo de vacaciones de este empleado, así que no se puede calcular cuántos días puede pedir. Intenta más tarde o comunícate con RRHH.
+                </div>
+            {% elif maximo == 0 %}
+                <div class="alert alert-warning mb-0">
+                    Este empleado no puede pedir más días en dinero por ahora. El máximo es la mitad de los días disponibles{% if comprometidos %} y ya tiene {{ comprometidos|floatformat }} en otras solicitudes{% endif %}.
+                </div>
+            {% else %}
+                <form method="post" class="row g-3" onsubmit="this.querySelector('[type=submit]').disabled = true">
+                    {% csrf_token %}
+                    <div class="col-md-4">
+                        <label class="form-label" for="id_dias">Días a pagar en dinero *</label>
+                        {{ form.dias }}
+                        {% if form.dias.errors %}<div class="text-danger small">{{ form.dias.errors.0 }}</div>{% endif %}
+                    </div>
+                    <div class="col-12">
+                        <small class="text-muted">
+                            Se puede pedir en dinero hasta la mitad de los días disponibles{% if comprometidos %}, contando los {{ comprometidos|floatformat }} que ya están en otras solicitudes{% endif %}. El valor y la fecha de pago los define RRHH al aprobar.
+                        </small>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="id_observaciones">Observaciones</label>
+                        {{ form.observaciones }}
+                    </div>
+                    <div class="col-12 d-flex gap-2">
+                        <button class="btn btn-corporativo" type="submit">
+                            <i class="fas fa-paper-plane me-1"></i>Enviar solicitud
+                        </button>
+                        <a class="btn btn-outline-secondary" href="{% url 'employees:vacaciones_equipo' %}">Cancelar</a>
+                    </div>
+                </form>
+            {% endif %}
+        </div>
+    </div>
+
+</div>
+<script>
+window.addEventListener('pageshow', () => {
+    const b = document.querySelector('form[onsubmit] [type=submit]');
+    if (b) b.disabled = false;
+});
+</script>
+{% endblock %}

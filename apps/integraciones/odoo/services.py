@@ -95,8 +95,9 @@ def enviar_vacacion_a_odoo(solicitud):
     """Envía una SolicitudVacacion al webhook de Odoo.
 
     Contrato en docs/INTEGRACION_ODOO_VACACIONES.md. Devuelve (ok, data) donde:
-    - ok=True  → data trae al menos {'leave_id', 'dias', 'estado'}.
-    - ok=False → data trae {'motivo': str} para mostrar al jefe.
+    - ok=True  → data trae al menos {'leave_id', 'dias', 'estado'} (en dinero, sin leave_id).
+    - ok=False → data trae {'motivo': str} para mostrar al jefe, y 'rechazado'
+      si fue por reglas de Odoo y no por una falla del envío.
 
     A diferencia de push_empleado_a_odoo, esta llamada es interactiva: el jefe
     espera la respuesta, por eso el timeout default es más largo (20s).
@@ -110,10 +111,17 @@ def enviar_vacacion_a_odoo(solicitud):
 
     payload = {
         'sighu_uuid': str(solicitud.empleado.id),
-        'fecha_inicio': solicitud.fecha_inicio.isoformat(),
-        'fecha_fin': solicitud.fecha_fin.isoformat(),
         'aprobado_por': solicitud.jefe_solicitante.nombre_completo if solicitud.jefe_solicitante_id else '',
     }
+    if solicitud.tipo == 'pago_dinero':
+        payload.update(
+            tipo='dinero', solicitud_sighu_id=str(solicitud.pk),
+            dias=int(solicitud.dias_compensados), observaciones=solicitud.observaciones,
+        )
+    else:
+        payload.update(
+            fecha_inicio=solicitud.fecha_inicio.isoformat(), fecha_fin=solicitud.fecha_fin.isoformat(),
+        )
     # Si la solicitud ya existe en Odoo (tiene leave_id_odoo), enviamos ese
     # id para que Odoo trate el POST como UPDATE de la solicitud existente
     # en lugar de crear una nueva. Uso típico: edición de fechas mientras
@@ -156,7 +164,7 @@ def enviar_vacacion_a_odoo(solicitud):
 
     if response.status_code == 200 and data.get('status') == 'rechazado':
         # Rechazo por reglas de negocio — no es falla de transporte, no va a OdooSyncFalla.
-        return False, {'motivo': data.get('motivo', 'Rechazado por Odoo sin motivo.')}
+        return False, {'motivo': data.get('motivo') or 'Rechazado por Odoo sin motivo.', 'rechazado': True}
 
     OdooSyncFalla.objects.create(
         empleado=solicitud.empleado, evento=evento,

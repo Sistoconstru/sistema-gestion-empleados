@@ -89,6 +89,7 @@ ESTADO_A_TIPO_NOTIFICACION = {
     ('tiempo', 'rechazada_rrhh'): 'vacacion_rechazada',
     ('tiempo', 'cancelada_rrhh'): 'vacacion_cancelada',
     ('pago_dinero', 'aprobada_rrhh'): 'vacacion_comp_aprobada',
+    ('pago_dinero', 'rechazada_rrhh'): 'vacacion_comp_rechazada',
     ('pago_dinero', 'cancelada_rrhh'): 'vacacion_comp_cancelada',
 }
 
@@ -239,6 +240,7 @@ ESTADO_ODOO_IMPORTAR_A_SIGHU = {
     # que usa el flujo del jefe cuando está en trámite.
     'pendiente': 'enviada_pendiente_rrhh',
     'aprobada': 'aprobada_rrhh',
+    'rechazada': 'rechazada_rrhh',
     'cancelada': 'cancelada_rrhh',
 }
 
@@ -279,6 +281,7 @@ class OdooVacacionImportarView(APIView):
     - tipo='tiempo': vacación con rango de fechas, upsert por `leave_id`.
     - tipo='dinero' (sinónimo: 'pago_dinero'): compensación en dinero, sin fechas,
       upsert por `compensacion_id`. NO usa leave_id porque puede ser null.
+      Si trae `solicitud_sighu_id`, la pidió un jefe en SIGHU y se busca por ese id.
 
     Opcionalmente el payload puede traer `saldo_dias_disponibles` — SIGHU lo
     guarda en el empleado como el valor autoritativo de Odoo. SIGHU no calcula
@@ -293,6 +296,8 @@ class OdooVacacionImportarView(APIView):
         from datetime import date
         from decimal import Decimal, InvalidOperation
         from django.contrib.auth import get_user_model
+        from django.core.exceptions import ValidationError
+        from django.utils import timezone
         from apps.employees.models import SolicitudVacacion
 
         data = request.data if isinstance(request.data, dict) else {}
@@ -305,6 +310,8 @@ class OdooVacacionImportarView(APIView):
                 {'error': f"tipo invalido: '{tipo_raw}'. Permitidos: {sorted(TIPO_ODOO_A_SIGHU)}"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        solicitud_sighu_id = str(data.get('solicitud_sighu_id') or '').strip()
 
         # --- Validación clave de idempotencia según tipo ---
         # tipo=tiempo → leave_id; tipo=pago_dinero → compensacion_id
@@ -321,14 +328,15 @@ class OdooVacacionImportarView(APIView):
                 return Response({'error': 'leave_id debe ser entero'}, status=status.HTTP_400_BAD_REQUEST)
             compensacion_id = None
         else:
-            compensacion_id = data.get('compensacion_id')
-            if compensacion_id in (None, ''):
+            compensacion_id = data.get('compensacion_id') or None
+            # Una solicitud de SIGHU que RRHH no aprobó no tiene compensación en Odoo.
+            if compensacion_id is None and (not solicitud_sighu_id or data.get('estado') == 'aprobada'):
                 return Response(
                     {'error': 'compensacion_id requerido cuando tipo=dinero'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             try:
-                compensacion_id = int(compensacion_id)
+                compensacion_id = int(compensacion_id) if compensacion_id is not None else None
             except (TypeError, ValueError):
                 return Response(
                     {'error': 'compensacion_id debe ser entero'},
@@ -347,9 +355,53 @@ class OdooVacacionImportarView(APIView):
 
         motivo = (data.get('motivo') or '').strip()
 
+        # --- Datos de la compensación (sin fechas, con valor y lote) ---
+        campos_dinero = {}
+        if tipo == 'pago_dinero':
+            valor_raw = data.get('valor')
+            try:
+                valor = Decimal(str(valor_raw)).quantize(Decimal('0.01')) if valor_raw not in (None, '') else None
+            except (InvalidOperation, TypeError):
+                return Response(
+                    {'error': "valor invalido; debe ser numérico"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            dias_raw = data.get('dias')
+            try:
+                dias = Decimal(str(dias_raw)).quantize(Decimal('0.01')) if dias_raw not in (None, '') else None
+            except (InvalidOperation, TypeError):
+                dias = None
+            fecha_lote_str = (data.get('fecha') or '').strip()
+            fecha_lote = None
+            if fecha_lote_str:
+                try:
+                    fecha_lote = date.fromisoformat(fecha_lote_str)
+                except (TypeError, ValueError):
+                    return Response(
+                        {'error': "fecha invalida; formato YYYY-MM-DD"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+            campos_dinero = dict(
+                compensacion_id_odoo=compensacion_id,
+                valor_compensacion=valor,
+                dias_compensados=dias,
+                fecha_lote_nomina=fecha_lote,
+            )
+
         # --- Upsert según tipo ---
         if tipo == 'tiempo':
             solicitud = SolicitudVacacion.objects.filter(leave_id_odoo=leave_id).first()
+        elif solicitud_sighu_id:
+            # Nació en SIGHU: se actualiza esa, nunca se crea otra.
+            try:
+                solicitud = SolicitudVacacion.objects.filter(pk=solicitud_sighu_id, tipo=tipo).first()
+            except ValidationError:
+                solicitud = None
+            if solicitud is None:
+                return Response(
+                    {'error': f'solicitud_sighu_id {solicitud_sighu_id} no encontrada en SIGHU'},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
         else:
             solicitud = SolicitudVacacion.objects.filter(compensacion_id_odoo=compensacion_id).first()
 
@@ -412,42 +464,12 @@ class OdooVacacionImportarView(APIView):
                     observaciones=observaciones,
                 )
             else:
-                # tipo=pago_dinero: sin fechas, con valor y fecha_lote
-                valor_raw = data.get('valor')
-                try:
-                    valor = Decimal(str(valor_raw)) if valor_raw not in (None, '') else None
-                except (InvalidOperation, TypeError):
-                    return Response(
-                        {'error': "valor invalido; debe ser numérico"},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
-                dias_raw = data.get('dias')
-                try:
-                    dias = Decimal(str(dias_raw)) if dias_raw not in (None, '') else None
-                except (InvalidOperation, TypeError):
-                    dias = None
-                fecha_lote_str = (data.get('fecha') or '').strip()
-                fecha_lote = None
-                if fecha_lote_str:
-                    try:
-                        fecha_lote = date.fromisoformat(fecha_lote_str)
-                    except (TypeError, ValueError):
-                        return Response(
-                            {'error': "fecha invalida; formato YYYY-MM-DD"},
-                            status=status.HTTP_400_BAD_REQUEST,
-                        )
                 observaciones = motivo or 'Compensación de vacaciones en dinero aplicada por RRHH.'
                 if registrada_por:
                     observaciones += f' Registrada por: {registrada_por}.'
                 if aprobada_por:
                     observaciones += f' Aprobada por: {aprobada_por}.'
-                campos_base.update(
-                    compensacion_id_odoo=compensacion_id,
-                    valor_compensacion=valor,
-                    dias_compensados=dias,
-                    fecha_lote_nomina=fecha_lote,
-                    observaciones=observaciones,
-                )
+                campos_base.update(campos_dinero, observaciones=observaciones)
 
             solicitud = SolicitudVacacion.objects.create(**campos_base)
             _actualizar_saldo_empleado(empleado, data)
@@ -470,7 +492,7 @@ class OdooVacacionImportarView(APIView):
         # actualizamos esos datos también. Antes solo mirábamos el estado y
         # respondíamos ya_procesado cuando coincidía.
         campos_a_guardar = set()
-        fechas_cambiadas = False
+        datos_cambiados = False
 
         if tipo == 'tiempo':
             try:
@@ -489,15 +511,21 @@ class OdooVacacionImportarView(APIView):
             if nueva_fi and solicitud.fecha_inicio != nueva_fi:
                 solicitud.fecha_inicio = nueva_fi
                 campos_a_guardar.add('fecha_inicio')
-                fechas_cambiadas = True
+                datos_cambiados = True
             if nueva_ff and solicitud.fecha_fin != nueva_ff:
                 solicitud.fecha_fin = nueva_ff
                 campos_a_guardar.add('fecha_fin')
-                fechas_cambiadas = True
+                datos_cambiados = True
+
+        for campo, valor_nuevo in campos_dinero.items():
+            if valor_nuevo is not None and getattr(solicitud, campo) != valor_nuevo:
+                setattr(solicitud, campo, valor_nuevo)
+                campos_a_guardar.add(campo)
+                datos_cambiados = True
 
         estado_cambio = solicitud.estado_local != nuevo_estado
 
-        if not estado_cambio and not fechas_cambiadas:
+        if not estado_cambio and not datos_cambiados:
             # Nada material cambió — solo refrescamos saldo si vino
             _actualizar_saldo_empleado(solicitud.empleado, data)
             respuesta = {
@@ -513,9 +541,14 @@ class OdooVacacionImportarView(APIView):
         if estado_cambio:
             solicitud.estado_local = nuevo_estado
             campos_a_guardar.add('estado_local')
-        if motivo:
+        if motivo or estado_cambio:
             solicitud.motivo_rechazo = motivo
             campos_a_guardar.add('motivo_rechazo')
+        if not data.get('fecha_estado'):
+            # La carta usa la fecha de aprobación, y no siempre viene.
+            anterior = solicitud.respuesta_odoo if isinstance(solicitud.respuesta_odoo, dict) else {}
+            fecha_estado = timezone.now().isoformat() if estado_cambio else anterior.get('fecha_estado')
+            data = {**data, 'fecha_estado': fecha_estado}
         solicitud.respuesta_odoo = data
         campos_a_guardar.add('respuesta_odoo')
         campos_a_guardar.add('fecha_actualizacion')

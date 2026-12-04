@@ -45,6 +45,8 @@ urlpatterns = [
     path('jefe/vacaciones/', views.vacaciones_equipo, name='vacaciones_equipo'),
     path('jefe/vacaciones/calcular/', views.vacacion_calcular_fechas, name='vacacion_calcular_fechas'),
     path('jefe/vacaciones/nueva/<uuid:empleado_id>/', views.vacacion_nueva, name='vacacion_nueva'),
+    path('jefe/vacaciones/dinero/<uuid:empleado_id>/', views.vacacion_dinero_nueva, name='vacacion_dinero_nueva'),
+    path('vacaciones/<uuid:pk>/reenviar/', views.vacacion_dinero_reenviar, name='vacacion_dinero_reenviar'),
     path('vacaciones/<uuid:pk>/editar-fechas/', views.vacacion_editar_fechas, name='vacacion_editar_fechas'),
 
     # Mis vacaciones (empleado, solo lectura)

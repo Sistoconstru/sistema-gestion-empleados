@@ -44,6 +44,7 @@ from .forms import (
     ProductoForm, VentaForm, SubastaForm, PujaForm, RegaloForm, ConversacionForm, MensajeForm,
     EstadoCivilForm, FamiliarForm, DocumentoFamiliarForm,
     SolicitudVacacionForm,
+    VacacionDineroForm,
 )
 from apps.organizational.models import AreaEmpresa, Cargo, Sede
 from apps.training.models import ESTADOS_FINALIZADOS, InscripcionCapacitacion
@@ -4418,6 +4419,23 @@ def _equipo_del_jefe(usuario):
     ).distinct().order_by('apellidos', 'nombres')
 
 
+def _saldo_vacaciones_al_dia(empleado):
+    """Consulta el saldo en Odoo si el guardado no es de hoy. False si falló."""
+    from apps.integraciones.odoo.services import obtener_saldo_vacaciones_odoo
+
+    actualizado = empleado.saldo_vacaciones_actualizado
+    if actualizado and timezone.localdate(actualizado) >= timezone.localdate():
+        return True
+    if not obtener_saldo_vacaciones_odoo(empleado).get('ok'):
+        return False
+    empleado.refresh_from_db(fields=[
+        'saldo_vacaciones_dias',
+        'saldo_vacaciones_fecha_corte',
+        'saldo_vacaciones_actualizado',
+    ])
+    return True
+
+
 @login_required
 def mis_vacaciones(request):
     """Historial de solicitudes de vacaciones del empleado autenticado.
@@ -4425,26 +4443,13 @@ def mis_vacaciones(request):
     El saldo lo trae cada madrugada el scheduler; aquí solo se consulta a Odoo
     si el guardado no es de hoy.
     """
-    from apps.integraciones.odoo.services import obtener_saldo_vacaciones_odoo
-
     try:
         empleado = Empleado.objects.get(usuario=request.user)
     except Empleado.DoesNotExist:
         messages.info(request, 'Tu usuario no está vinculado a un empleado.')
         return redirect('core:dashboard')
 
-    actualizado = empleado.saldo_vacaciones_actualizado
-    consulta_saldo_falla = False
-    if actualizado is None or timezone.localdate(actualizado) < timezone.localdate():
-        resultado = obtener_saldo_vacaciones_odoo(empleado)
-        if resultado.get('ok'):
-            empleado.refresh_from_db(fields=[
-                'saldo_vacaciones_dias',
-                'saldo_vacaciones_fecha_corte',
-                'saldo_vacaciones_actualizado',
-            ])
-        else:
-            consulta_saldo_falla = True
+    consulta_saldo_falla = not _saldo_vacaciones_al_dia(empleado)
 
     solicitudes = (
         SolicitudVacacion.objects
@@ -6253,6 +6258,92 @@ def vacacion_calcular_fechas(request):
     })
 
 
+def _enviar_vacacion(request, solicitud):
+    """Envía la solicitud a Odoo, guarda el resultado y se lo muestra al usuario."""
+    from apps.integraciones.odoo.services import enviar_vacacion_a_odoo
+
+    ok, data = enviar_vacacion_a_odoo(solicitud)
+    solicitud.fecha_envio_odoo = timezone.now()
+    solicitud.respuesta_odoo = data
+    if ok:
+        solicitud.estado_local = 'enviada_pendiente_rrhh'
+        solicitud.motivo_rechazo = ''
+        dias = int(solicitud.dias_compensados or 0)
+        if solicitud.tipo == 'tiempo':
+            solicitud.leave_id_odoo = data.get('leave_id')
+            dias = data.get('dias')
+        solicitud.save()
+        messages.success(request, f'Solicitud de {dias} día(s) enviada a Odoo. Pendiente de aprobación de RRHH.')
+    else:
+        # Rechazo de negocio vs error técnico
+        solicitud.estado_local = 'rechazada_odoo' if data.get('rechazado') else 'error_envio'
+        solicitud.motivo_rechazo = data.get('motivo', 'Error desconocido')
+        solicitud.save()
+        messages.error(request, f'Rechazada/Error: {solicitud.motivo_rechazo}')
+
+
+def _dias_en_dinero(empleado):
+    """(máximo que puede pedir en dinero, días ya comprometidos en dinero).
+
+    El máximo es la mitad de los días disponibles, contando las solicitudes en
+    dinero que Odoo aún no ha descontado del saldo; None si no hay saldo.
+    """
+    from apps.employees.vacaciones_carta import fecha_aprobacion
+
+    saldo, corte = empleado.saldo_vacaciones_dias, empleado.saldo_vacaciones_fecha_corte
+    if saldo is None:
+        return None, 0
+    comprometidos = sum(
+        s.dias_compensados or 0
+        for s in SolicitudVacacion.objects.filter(
+            empleado=empleado, tipo='pago_dinero',
+            estado_local__in=['borrador', 'error_envio', 'enviada_pendiente_rrhh', 'aprobada_rrhh'])
+        if s.estado_local != 'aprobada_rrhh' or (corte and fecha_aprobacion(s) >= corte)
+    )
+    return max(int(saldo / 2 - comprometidos), 0), comprometidos
+
+
+@login_required
+def vacacion_dinero_nueva(request, empleado_id):
+    """Solicitar vacaciones en dinero para un empleado del equipo."""
+    empleado = get_object_or_404(Empleado, id=empleado_id)
+    if not _puede_solicitar_vacacion_para(request.user, empleado):
+        messages.error(request, 'No tienes permiso para solicitar vacaciones de este empleado.')
+        return redirect('employees:vacaciones_equipo')
+
+    _saldo_vacaciones_al_dia(empleado)
+    maximo, comprometidos = _dias_en_dinero(empleado)
+    form = VacacionDineroForm(request.POST or None, maximo=maximo or 0)
+    if request.method == 'POST' and form.is_valid():
+        solicitud = SolicitudVacacion.objects.create(
+            empleado=empleado, tipo='pago_dinero', estado_local='borrador',
+            dias_compensados=form.cleaned_data['dias'],
+            observaciones=form.cleaned_data['observaciones'],
+            jefe_solicitante=Empleado.objects.filter(usuario=request.user).first(),
+            creado_por=request.user,
+        )
+        _enviar_vacacion(request, solicitud)
+        return redirect('employees:vacaciones_equipo')
+
+    return render(request, 'employees/vacaciones/nueva_dinero.html', {
+        'empleado': empleado, 'form': form, 'maximo': maximo, 'comprometidos': comprometidos,
+    })
+
+
+@login_required
+@require_POST
+def vacacion_dinero_reenviar(request, pk):
+    """Repite el envío a Odoo con el mismo id: si ya había llegado, no la duplica."""
+    solicitud = get_object_or_404(SolicitudVacacion, pk=pk)
+    if not _puede_solicitar_vacacion_para(request.user, solicitud.empleado):
+        messages.error(request, 'No tienes permiso para reenviar esta solicitud.')
+    elif not solicitud.puede_reenviarse:
+        messages.info(request, 'Esta solicitud ya no necesita reenviarse.')
+    else:
+        _enviar_vacacion(request, solicitud)
+    return redirect('employees:vacaciones_equipo')
+
+
 @login_required
 def vacacion_nueva(request, empleado_id):
     """Form para crear y enviar una vacación de un empleado del equipo.
@@ -6268,44 +6359,16 @@ def vacacion_nueva(request, empleado_id):
     if request.method == 'POST':
         form = SolicitudVacacionForm(request.POST)
         if form.is_valid():
-            from apps.integraciones.odoo.services import enviar_vacacion_a_odoo
-            try:
-                jefe = Empleado.objects.get(usuario=request.user)
-            except Empleado.DoesNotExist:
-                jefe = None
-
             with transaction.atomic():
                 solicitud = form.save(commit=False)
                 solicitud.empleado = empleado
-                solicitud.jefe_solicitante = jefe
+                solicitud.jefe_solicitante = Empleado.objects.filter(usuario=request.user).first()
                 solicitud.creado_por = request.user
                 solicitud.estado_local = 'borrador'
                 solicitud.save()
 
-            ok, data = enviar_vacacion_a_odoo(solicitud)
-            solicitud.fecha_envio_odoo = timezone.now()
-            solicitud.respuesta_odoo = data
-            if ok:
-                solicitud.estado_local = 'enviada_pendiente_rrhh'
-                solicitud.leave_id_odoo = data.get('leave_id')
-                solicitud.save()
-                messages.success(
-                    request,
-                    f'Solicitud enviada a Odoo (leave_id={data.get("leave_id")}, '
-                    f'{data.get("dias")} día(s)). Pendiente de aprobación de RRHH.'
-                )
-                return redirect('employees:vacaciones_equipo')
-            else:
-                motivo = data.get('motivo', 'Error desconocido')
-                # Rechazo de negocio vs error técnico
-                if 'No se pudo contactar' in motivo or motivo.startswith('Error de transporte') or motivo.startswith('HTTP'):
-                    solicitud.estado_local = 'error_envio'
-                else:
-                    solicitud.estado_local = 'rechazada_odoo'
-                solicitud.motivo_rechazo = motivo
-                solicitud.save()
-                messages.error(request, f'Rechazada/Error: {motivo}')
-                return redirect('employees:vacaciones_equipo')
+            _enviar_vacacion(request, solicitud)
+            return redirect('employees:vacaciones_equipo')
     else:
         form = SolicitudVacacionForm()
 
@@ -6337,7 +6400,7 @@ def vacacion_editar_fechas(request, pk):
         return redirect(request.META.get('HTTP_REFERER', 'core:dashboard'))
 
     # Estado
-    if solicitud.estado_local != 'enviada_pendiente_rrhh':
+    if solicitud.tipo != 'tiempo' or solicitud.estado_local != 'enviada_pendiente_rrhh':
         messages.error(request,
             'Solo se puede editar mientras la solicitud está en trámite '
             '(pendiente por RRHH).')

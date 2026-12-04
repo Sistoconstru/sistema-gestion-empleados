@@ -1,0 +1,8 @@
+{% if s.puede_reenviarse %}
+<form method="post" action="{% url 'employees:vacacion_dinero_reenviar' s.pk %}" class="d-inline">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-sm btn-outline-corporativo ms-1" title="Volver a enviar a Odoo, sin duplicar la solicitud">
+        <i class="fas fa-redo"></i> Reenviar
+    </button>
+</form>
+{% endif %}
